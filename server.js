@@ -228,10 +228,23 @@ function goHome(){
 function backToEpisodes(){
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
-  video.removeAttribute('src');
-  showStatus('เลือกตอนที่ต้องการเล่น');
+  try { video.removeAttribute('src'); video.load(); } catch(_) {}
+
+  if(document.fullscreenElement){
+    document.exitFullscreen().catch(()=>{});
+    document.body.classList.remove('is-fullscreen');
+  }
+
+  video.style.display = 'none';
+  showStatus('เลือกตอนที่ต้องการเล่นด้านล่าง');
+
   const active = epsBox.querySelector('button.active') || epsBox.querySelector('button');
-  if(active){ active.focus(); active.scrollIntoView({behavior:'smooth', block:'nearest'}); }
+  if(active){
+    active.focus();
+    active.scrollIntoView({behavior:'smooth', block:'center'});
+  }
+  const bp = document.getElementById('bottomPanel');
+  if(bp) bp.scrollIntoView({behavior:'smooth', block:'end'});
 }
 
 async function openMeta(seriesId){
@@ -240,6 +253,7 @@ async function openMeta(seriesId){
   player.style.display='flex'; pTitle.textContent='ซีรี่ย์ #'+seriesId;
   try { video.pause(); } catch(_) {}
   video.removeAttribute('src');
+  video.style.display = '';
   if(hls){ hls.destroy(); hls=null; }
   try{
     const res=await fetch('/api/meta/'+encodeURIComponent(seriesId)).then(r=>r.json());
@@ -278,6 +292,7 @@ function exitFullscreen(){
 
 async function playEp(seriesId, epNum, epTitle){
   currentEpNum=epNum; pTitle.textContent=epTitle||('ตอนที่ '+epNum);
+  video.style.display = '';
   showStatus('กำลังดึงลิงก์เล่น...');
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
@@ -475,17 +490,15 @@ app.get('/api/meta/:seriesId', async (req, res) => {
   }
 });
 
-// ---------------- Stream (ดึงจาก playseries.php) ----------------
+// ---------------- Stream ----------------
 app.get('/api/stream/:seriesId/:epNum', async (req, res) => {
   try {
     const { seriesId, epNum } = req.params;
     const watchUrl = `${BASE_URL}/watch/?series_id=${seriesId}&ep=${epNum}`;
     const seriesUrl = `${BASE_URL}/series/${seriesId}/`;
 
-    // 1) เปิดหน้า watch ก่อนเพื่อรับ Cookie session
     await fetchHtml(watchUrl, seriesUrl);
 
-    // 2) ยิง playseries.php (GET) ตามที่ watch.js ใช้
     const apiUrl = `${BASE_URL}/watch/playseries.php?series_id=${encodeURIComponent(seriesId)}&ep=${encodeURIComponent(epNum)}`;
     const data = await fetchJson(apiUrl, watchUrl);
 
@@ -499,7 +512,6 @@ app.get('/api/stream/:seriesId/:epNum', async (req, res) => {
       if (m) videoUrl = cleanText(m[1]);
     }
 
-    // 3) ถ้าไม่ได้ URL ลอง GET playseries.php แบบไม่มี ep (case อื่น)
     if (!videoUrl) {
       try {
         const apiUrl2 = `${BASE_URL}/watch/playseries.php?series_id=${encodeURIComponent(seriesId)}&episode=${encodeURIComponent(epNum)}`;
