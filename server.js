@@ -37,10 +37,7 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
     'Cookie': cookieJar
   };
   const res = await axios.get(url, {
-    headers,
-    timeout: 30000,
-    maxRedirects: 5,
-    validateStatus: () => true
+    headers, timeout: 30000, maxRedirects: 5, validateStatus: () => true
   });
   saveCookies(res.headers && res.headers['set-cookie']);
   return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
@@ -56,21 +53,14 @@ async function fetchJson(url, referer = BASE_URL + '/') {
     'Cookie': cookieJar
   };
   const res = await axios.get(url, {
-    headers,
-    timeout: 25000,
-    maxRedirects: 5,
-    validateStatus: () => true
+    headers, timeout: 25000, maxRedirects: 5, validateStatus: () => true
   });
   saveCookies(res.headers && res.headers['set-cookie']);
   return res.data;
 }
 
 function cleanText(t) {
-  return (t || '')
-    .replace(/\\\//g, '/')
-    .replace(/\\u0026/g, '&')
-    .replace(/\\"/g, '"')
-    .replace(/\\\\/g, '\\');
+  return (t || '').replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
 }
 
 // ---------------- Web UI ----------------
@@ -85,14 +75,15 @@ app.get('/', (req, res) => {
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
   body{background:#0f0f12;color:#eee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:14px;outline:none;overflow-x:hidden}
-  h1{font-size:22px;margin:6px 0 14px;display:flex;align-items:center;gap:10px}
-  .home-btn{background:#6c5ce7;color:#fff;border:2px solid transparent;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px}
-  .home-btn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.06)}
+  h1{font-size:22px;margin:6px 0 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .top-btn{background:#6c5ce7;color:#fff;border:2px solid transparent;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px}
+  .top-btn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.06)}
+  .hist-btn{background:#e84393 !important}
+  .hist-btn:focus{box-shadow:0 0 0 4px rgba(232,67,147,.6) !important}
   .search{display:flex;gap:8px;margin-bottom:14px}
   .search input{flex:1;padding:10px;border-radius:8px;border:2px solid #333;background:#1a1a1f;color:#fff;font-size:14px}
   .search input:focus{outline:none;border-color:#6c5ce7}
   .search button{padding:10px 14px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-weight:600;cursor:pointer}
-  .search button:focus{outline:none;border-color:#fff}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
   .card{background:#1b1b20;border-radius:10px;overflow:hidden;cursor:pointer;border:3px solid transparent;transition:transform .15s,border-color .15s}
   .card:focus{outline:none;border-color:#6c5ce7;transform:scale(1.05);box-shadow:0 0 0 4px rgba(108,92,231,.4);z-index:1}
@@ -125,12 +116,32 @@ app.get('/', (req, res) => {
 
   #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
+
+  /* History Modal */
+  #historyModal{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
+  .hist-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap}
+  .hist-head h2{margin:0;font-size:20px}
+  .hist-head button{background:#2a2a33;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600}
+  .hist-head button:focus{outline:none;border-color:#fff;background:#6c5ce7}
+  .hist-head .clear-all{background:#e74c3c}
+  .hist-list{display:flex;flex-direction:column;gap:10px}
+  .hist-item{background:#1b1b20;border:2px solid transparent;border-radius:10px;padding:10px;display:flex;gap:12px;align-items:center;cursor:pointer}
+  .hist-item:focus{outline:none;border-color:#e84393;box-shadow:0 0 0 4px rgba(232,67,147,.4);transform:scale(1.02)}
+  .hist-item img{width:60px;height:80px;object-fit:cover;border-radius:6px;flex-shrink:0}
+  .hist-info{flex:1;min-width:0}
+  .hist-info h3{margin:0 0 4px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hist-meta{font-size:12px;color:#aaa;display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .hist-badge{background:#e84393;color:#fff;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700}
+  .hist-prog{height:4px;background:#333;border-radius:2px;overflow:hidden}
+  .hist-prog > div{height:100%;background:linear-gradient(90deg,#e84393,#ff6b9d)}
+  .hist-empty{text-align:center;color:#777;padding:40px 20px;font-size:14px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17"></script>
 </head>
 <body>
 <h1>
-  <button class="home-btn" onclick="goHome()" tabindex="0">🏠 HOME</button>
+  <button class="top-btn" onclick="goHome()" tabindex="0">🏠 HOME</button>
+  <button class="top-btn hist-btn" onclick="openHistory()" tabindex="0">📜 ประวัติการดู</button>
   RongYok TV
 </h1>
 <div class="search">
@@ -160,8 +171,20 @@ app.get('/', (req, res) => {
   </div>
 </div>
 
+<div id="historyModal">
+  <div class="hist-head">
+    <h2>📜 ประวัติการดู</h2>
+    <div style="display:flex;gap:8px">
+      <button class="clear-all" onclick="clearHistory()" tabindex="0">🗑 ล้างประวัติ</button>
+      <button onclick="closeHistory()" tabindex="0">✕ ปิด</button>
+    </div>
+  </div>
+  <div id="historyList" class="hist-list"></div>
+</div>
+
 <script>
-let currentSeriesId='', currentEpNum=1, currentRef='', hls=null;
+let currentSeriesId='', currentEpNum=1, currentSeriesName='', currentSeriesPoster='', currentTotalEps=0;
+let currentRef='', hls=null;
 let currentSearch='', currentPage=1, loading=false;
 let lastFocusedCard = null;
 
@@ -172,11 +195,94 @@ const grid=document.getElementById('grid'), player=document.getElementById('play
       tvControls=document.getElementById('tvControls'),
       btnPlay=document.getElementById('btnPlay'), btnRew=document.getElementById('btnRew'),
       btnFwd=document.getElementById('btnFwd'), btnFS=document.getElementById('btnFS'),
-      btnBackEp=document.getElementById('btnBackEp'), btnHomePlay=document.getElementById('btnHomePlay');
+      btnBackEp=document.getElementById('btnBackEp'), btnHomePlay=document.getElementById('btnHomePlay'),
+      historyModal=document.getElementById('historyModal'), historyList=document.getElementById('historyList');
 
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
 function isTV(){ return /TV|Android TV|SmartTV|BRAVIA|Web0S/i.test(navigator.userAgent) || window.innerWidth > 1200; }
 
+// ---------------- HISTORY (localStorage) ----------------
+const HIST_KEY = 'rongyok_history_v1';
+
+function getHistory(){
+  try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); }
+  catch(_) { return []; }
+}
+
+function saveHistory(list){
+  try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch(_) {}
+}
+
+function recordHistory(seriesId, seriesName, poster, epNum, totalEps){
+  const list = getHistory();
+  const idx = list.findIndex(h => h.seriesId === String(seriesId));
+  const item = {
+    seriesId: String(seriesId),
+    name: seriesName || ('ซีรี่ย์ #'+seriesId),
+    poster: poster || '',
+    ep: epNum,
+    total: totalEps || 0,
+    time: Date.now()
+  };
+  if (idx >= 0) list.splice(idx, 1);
+  list.unshift(item);
+  if (list.length > 20) list.length = 20;
+  saveHistory(list);
+}
+
+function formatTimeAgo(ts){
+  const diff = Date.now() - ts;
+  const min = Math.floor(diff/60000);
+  if (min < 1) return 'เมื่อสักครู่';
+  if (min < 60) return min + ' นาทีที่แล้ว';
+  const hr = Math.floor(min/60);
+  if (hr < 24) return hr + ' ชั่วโมงที่แล้ว';
+  const day = Math.floor(hr/24);
+  return day + ' วันที่แล้ว';
+}
+
+function openHistory(){
+  const list = getHistory();
+  historyList.innerHTML = '';
+  if (!list.length){
+    historyList.innerHTML = '<div class="hist-empty">ยังไม่มีประวัติการดู<br>กดเล่นตอนใดตอนหนึ่งเพื่อบันทึกอัตโนมัติ</div>';
+  } else {
+    list.forEach(h => {
+      const pct = h.total > 0 ? Math.min(100, Math.round((h.ep / h.total) * 100)) : 0;
+      const d = document.createElement('div');
+      d.className = 'hist-item';
+      d.tabIndex = 0;
+      const posterHtml = h.poster ? '<img src="'+h.poster+'" onerror="this.style.display=\\'none\\'">' : '<div style="width:60px;height:80px;background:#333;border-radius:6px"></div>';
+      d.innerHTML = posterHtml +
+        '<div class="hist-info">' +
+          '<h3>'+h.name+'</h3>' +
+          '<div class="hist-meta">' +
+            '<span class="hist-badge">ตอนที่ '+h.ep+'</span>' +
+            (h.total ? '<span>ทั้งหมด '+h.total+' ตอน</span>' : '') +
+            '<span>'+formatTimeAgo(h.time)+'</span>' +
+          '</div>' +
+          '<div class="hist-prog"><div style="width:'+pct+'%"></div></div>' +
+        '</div>';
+      d.onclick = ()=>{ closeHistory(); openMeta(h.seriesId, h.ep); };
+      d.onkeydown = (e)=>{ if(e.key==='Enter'){ e.preventDefault(); closeHistory(); openMeta(h.seriesId, h.ep); } };
+      historyList.appendChild(d);
+    });
+  }
+  historyModal.style.display = 'flex';
+}
+
+function closeHistory(){
+  historyModal.style.display = 'none';
+}
+
+function clearHistory(){
+  if (confirm('ล้างประวัติการดูทั้งหมด?')){
+    saveHistory([]);
+    openHistory();
+  }
+}
+
+// ---------------- Catalog ----------------
 function loadCatalog(search, append=false){
   if(loading) return;
   loading=true;
@@ -194,8 +300,8 @@ function loadCatalog(search, append=false){
       const d=document.createElement('div'); d.className='card'; d.tabIndex=0;
       const imgHtml=m.poster?'<img src="'+m.poster+'" onerror="this.style.display=\\'none\\'">':'<div class="poster">ไม่มีปก</div>';
       d.innerHTML='<div class="poster">'+imgHtml+'</div><div class="t">'+m.name+'</div>';
-      d.onclick=()=>openMeta(m.id);
-      d.onkeydown=(e)=>{ if(e.key==='Enter'){ e.preventDefault(); openMeta(m.id); } };
+      d.onclick=()=>openMeta(m.id, 1, m.name, m.poster);
+      d.onkeydown=(e)=>{ if(e.key==='Enter'){ e.preventDefault(); openMeta(m.id, 1, m.name, m.poster); } };
       grid.appendChild(d);
       if(append && i===0) d.focus();
     });
@@ -217,6 +323,7 @@ function goHome(){
   if(hls){ hls.destroy(); hls=null; }
   video.removeAttribute('src');
   player.style.display='none'; tvControls.style.display='none';
+  closeHistory();
   if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
   setTimeout(()=>{
     window.scrollTo({top:0, behavior:'instant'});
@@ -247,18 +354,23 @@ function backToEpisodes(){
   if(bp) bp.scrollIntoView({behavior:'smooth', block:'end'});
 }
 
-async function openMeta(seriesId){
+async function openMeta(seriesId, startEp=1, seriesName='', poster=''){
   currentSeriesId=seriesId; currentRef='https://rongyok.com/series/'+seriesId+'/';
+  currentSeriesName = seriesName || ('ซีรี่ย์ #'+seriesId);
+  currentSeriesPoster = poster || '';
   epsBox.innerHTML='กำลังโหลดตอน...';
-  player.style.display='flex'; pTitle.textContent='ซีรี่ย์ #'+seriesId;
+  player.style.display='flex';
+  pTitle.textContent = currentSeriesName;
   try { video.pause(); } catch(_) {}
   video.removeAttribute('src');
   video.style.display = '';
   if(hls){ hls.destroy(); hls=null; }
   try{
     const res=await fetch('/api/meta/'+encodeURIComponent(seriesId)).then(r=>r.json());
+    currentTotalEps = res.episodes ? res.episodes.length : 0;
     epsBox.innerHTML='';
     if(!res.episodes||!res.episodes.length){ epsBox.innerHTML='<span style="color:#888">ไม่พบตอน</span>'; return; }
+    let targetBtn = null;
     res.episodes.forEach((ep, i)=>{
       const b=document.createElement('button');
       b.textContent=ep.title;
@@ -270,8 +382,17 @@ async function openMeta(seriesId){
         playEp(seriesId, ep.ep, ep.title);
       };
       epsBox.appendChild(b);
-      if(i===0) setTimeout(()=>b.focus(), 200);
+      if (String(ep.ep) === String(startEp)) targetBtn = b;
     });
+    if (targetBtn){
+      targetBtn.classList.add('active');
+      targetBtn.focus();
+      playEp(seriesId, targetBtn.dataset.epNum, targetBtn.textContent);
+    } else if (epsBox.querySelector('button')) {
+      const first = epsBox.querySelector('button');
+      first.focus();
+      playEp(seriesId, first.dataset.epNum, first.textContent);
+    }
   }catch(e){ epsBox.innerHTML='<span style="color:#e74c3c">Error: '+e.message+'</span>'; }
 }
 
@@ -291,11 +412,13 @@ function exitFullscreen(){
 }
 
 async function playEp(seriesId, epNum, epTitle){
-  currentEpNum=epNum; pTitle.textContent=epTitle||('ตอนที่ '+epNum);
+  currentEpNum=epNum; pTitle.textContent=(epTitle||('ตอนที่ '+epNum));
   video.style.display = '';
   showStatus('กำลังดึงลิงก์เล่น...');
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
+  // บันทึกประวัติทันที
+  recordHistory(seriesId, currentSeriesName, currentSeriesPoster, epNum, currentTotalEps);
   try{
     const res=await fetch('/api/stream/'+encodeURIComponent(seriesId)+'/'+encodeURIComponent(epNum)).then(r=>r.json());
     if(!res.url){
@@ -341,6 +464,7 @@ document.addEventListener('fullscreenchange', ()=>{
 document.addEventListener('keydown', (e)=>{
   if(e.key==='Home' || e.keyCode===3){ e.preventDefault(); goHome(); return; }
   if(e.key==='Escape' || e.key==='GoBack' || e.key==='Backspace' || e.keyCode===4){
+    if(historyModal.style.display==='flex'){ e.preventDefault(); closeHistory(); return; }
     if(document.fullscreenElement){ e.preventDefault(); exitFullscreen(); return; }
     if(player.style.display==='flex'){ e.preventDefault(); backToEpisodes(); return; }
   }
@@ -374,15 +498,11 @@ app.get('/proxy-img', async (req, res) => {
     const r = await axios.get(target, {
       responseType: 'stream',
       headers: {
-        'User-Agent': UA,
-        'Referer': BASE_URL + '/',
-        'Origin': BASE_URL,
+        'User-Agent': UA, 'Referer': BASE_URL + '/', 'Origin': BASE_URL,
         'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
         'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8'
       },
-      timeout: 30000,
-      maxRedirects: 5,
-      validateStatus: () => true
+      timeout: 30000, maxRedirects: 5, validateStatus: () => true
     });
     const ct = r.headers['content-type'] || 'image/webp';
     res.setHeader('Content-Type', ct);
@@ -403,9 +523,7 @@ app.get('/api/catalog', async (req, res) => {
     if (search) {
       url = `${BASE_URL}/search?q=${encodeURIComponent(search)}` + (page > 1 ? `&page=${page}` : '');
     } else {
-      url = page > 1
-        ? `${BASE_URL}/category/popular/page/${page}/`
-        : `${BASE_URL}/category/popular/`;
+      url = page > 1 ? `${BASE_URL}/category/popular/page/${page}/` : `${BASE_URL}/category/popular/`;
     }
 
     const html = await fetchHtml(url);
@@ -429,14 +547,9 @@ app.get('/api/catalog', async (req, res) => {
       if (img.startsWith('//')) img = 'https:' + img;
       try { img = new URL(img).toString(); } catch(_) {}
 
-      const title =
-        $(el).find('.movie-tag').text().trim() ||
-        imgTag.attr('alt') ||
-        ('เรื่อง #' + id);
-
+      const title = $(el).find('.movie-tag').text().trim() || imgTag.attr('alt') || ('เรื่อง #' + id);
       metas.push({
-        id,
-        name: title,
+        id, name: title,
         poster: '/proxy-img?url=' + encodeURIComponent(img)
       });
     });
@@ -498,7 +611,6 @@ app.get('/api/stream/:seriesId/:epNum', async (req, res) => {
     const seriesUrl = `${BASE_URL}/series/${seriesId}/`;
 
     await fetchHtml(watchUrl, seriesUrl);
-
     const apiUrl = `${BASE_URL}/watch/playseries.php?series_id=${encodeURIComponent(seriesId)}&ep=${encodeURIComponent(epNum)}`;
     const data = await fetchJson(apiUrl, watchUrl);
 
@@ -539,20 +651,13 @@ app.get('/proxy', async (req, res) => {
     if (!target) return res.status(400).send('missing url');
 
     const headers = {
-      'User-Agent': UA,
-      'Referer': ref,
-      'Origin': BASE_URL,
-      'Accept': '*/*',
-      'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
+      'User-Agent': UA, 'Referer': ref, 'Origin': BASE_URL,
+      'Accept': '*/*', 'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
       'Cookie': cookieJar
     };
 
     const r = await axios.get(target, {
-      responseType: 'stream',
-      headers,
-      timeout: 30000,
-      maxRedirects: 5,
-      validateStatus: () => true
+      responseType: 'stream', headers, timeout: 30000, maxRedirects: 5, validateStatus: () => true
     });
 
     const ct = r.headers['content-type'] || '';
