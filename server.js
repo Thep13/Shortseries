@@ -9,6 +9,7 @@ app.use(cors());
 const BASE_URL = 'https://rongyok.com';
 const UA = 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
+// ---------------- Cookie & HTTP ----------------
 let cookieJar = '';
 
 function saveCookies(setCookie) {
@@ -35,9 +36,14 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
     'Referer': referer,
     'Cookie': cookieJar
   };
-  const res = await axios.get(url, { headers, timeout: 30000 });
+  const res = await axios.get(url, {
+    headers,
+    timeout: 30000,
+    maxRedirects: 5,
+    validateStatus: () => true
+  });
   saveCookies(res.headers && res.headers['set-cookie']);
-  return res.data;
+  return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
 }
 
 async function postForm(url, bodyObj, referer) {
@@ -52,7 +58,11 @@ async function postForm(url, bodyObj, referer) {
     'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
     'Cookie': cookieJar
   };
-  const res = await axios.post(url, body, { headers, timeout: 25000 });
+  const res = await axios.post(url, body, {
+    headers,
+    timeout: 25000,
+    validateStatus: () => true
+  });
   saveCookies(res.headers && res.headers['set-cookie']);
   return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
 }
@@ -65,11 +75,14 @@ function cleanText(t) {
     .replace(/\\\\/g, '\\');
 }
 
-function findM3u8(text) {
+function findVideoUrl(text) {
   const s = cleanText(text);
   const pats = [
     /(https?:\/\/[^\s"'<>]+\.m3u8(?:\?[^\s"'<>]*)?)/i,
-    /(https?:\/\/[^\s"'<>]+\.mp4(?:\?[^\s"'<>]*)?)/i
+    /(https?:\/\/[^\s"'<>]+\.mp4(?:\?[^\s"'<>]*)?)/i,
+    /"play_url"\s*:\s*"([^"]+)"/i,
+    /"video_url"\s*:\s*"([^"]+)"/i,
+    /"url"\s*:\s*"(https?:[^"]+)"/i
   ];
   for (const p of pats) {
     const m = s.match(p);
@@ -119,9 +132,6 @@ app.get('/', (req, res) => {
   #status{position:absolute;top:70px;left:14px;background:rgba(0,0,0,.85);padding:10px 14px;border-radius:8px;font-size:13px;display:none;max-width:85%;z-index:20}
 
   #bottomPanel{background:#111;border-top:1px solid #222;max-height:34vh;overflow-y:auto}
-  #servers{display:flex;gap:8px;padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid #222}
-  #servers button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 16px;border-radius:6px;font-size:12px;cursor:pointer}
-  #servers button:focus{outline:none;border-color:#fff;background:#3b3b46}
   #eps{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
   #eps button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:10px 16px;border-radius:6px;font-size:13px;cursor:pointer;font-weight:500}
   #eps button:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.6);background:#3b3b46;transform:scale(1.05)}
@@ -164,7 +174,6 @@ app.get('/', (req, res) => {
     </div>
   </div>
   <div id="bottomPanel">
-    <div id="servers"></div>
     <div id="eps"></div>
   </div>
 </div>
@@ -176,7 +185,7 @@ let lastFocusedCard = null;
 
 const grid=document.getElementById('grid'), player=document.getElementById('player'),
       video=document.getElementById('video'), epsBox=document.getElementById('eps'),
-      serversBox=document.getElementById('servers'), statusBox=document.getElementById('status'),
+      statusBox=document.getElementById('status'),
       pTitle=document.getElementById('pTitle'), qInput=document.getElementById('q'),
       tvControls=document.getElementById('tvControls'),
       btnPlay=document.getElementById('btnPlay'), btnRew=document.getElementById('btnRew'),
@@ -245,7 +254,7 @@ function backToEpisodes(){
 
 async function openMeta(seriesId){
   currentSeriesId=seriesId; currentRef='https://rongyok.com/series/'+seriesId+'/';
-  epsBox.innerHTML='กำลังโหลดตอน...'; serversBox.innerHTML='';
+  epsBox.innerHTML='กำลังโหลดตอน...';
   player.style.display='flex'; pTitle.textContent='ซีรี่ย์ #'+seriesId;
   try { video.pause(); } catch(_) {}
   video.removeAttribute('src');
@@ -365,10 +374,8 @@ app.get('/api/catalog', async (req, res) => {
     const metas = [];
     const seen = new Set();
 
-    // ลอง selector หลายแบบของ RongYok
-    $('.series-card, .card, .item, .movie-item, a[href*="/series/"]').each((_, el) => {
-      let a = $(el).is('a') ? $(el) : $(el).find('a[href*="/series/"]').first();
-      let href = a.attr('href');
+    $('a[href*="/series/"]').each((_, el) => {
+      const href = $(el).attr('href');
       if (!href) return;
       const idMatch = href.match(/\/series\/(\d+)/);
       if (!idMatch) return;
@@ -376,12 +383,25 @@ app.get('/api/catalog', async (req, res) => {
       if (seen.has(id)) return;
       seen.add(id);
 
-      const title = $(el).find('.title, h2, h3, .name').text().trim() || a.attr('title') || $(el).find('img').attr('alt') || ('เรื่อง #' + id);
-      let img = $(el).find('img').attr('data-src') || $(el).find('img').attr('data-lazy-src') || $(el).find('img').attr('src') || '';
+      const parent = $(el).closest('.card, .item, .movie-item, article, div');
+      const title =
+        parent.find('.title, h2, h3, .name, .entry-title').text().trim() ||
+        $(el).attr('title') ||
+        parent.find('img').attr('alt') ||
+        $(el).text().trim() ||
+        ('เรื่อง #' + id);
+
+      let img =
+        parent.find('img').attr('data-src') ||
+        parent.find('img').attr('data-lazy-src') ||
+        parent.find('img').attr('src') ||
+        $(el).find('img').attr('data-src') ||
+        $(el).find('img').attr('src') ||
+        '';
       if (img.startsWith('//')) img = 'https:' + img;
       if (img.startsWith('/')) img = BASE_URL + img;
 
-      metas.push({ id, name: title, poster: img });
+      metas.push({ id, name: title.replace(/\\s+/g, ' ').trim(), poster: img });
     });
 
     const hasNext = metas.length >= 12;
@@ -395,34 +415,46 @@ app.get('/api/catalog', async (req, res) => {
 app.get('/api/meta/:seriesId', async (req, res) => {
   try {
     const seriesId = req.params.seriesId;
-    const pageUrl = `${BASE_URL}/series/${seriesId}/`;
-    const html = await fetchHtml(pageUrl);
-    const $ = cheerio.load(html);
-    const episodes = [];
+    const seriesUrl = `${BASE_URL}/series/${seriesId}/`;
+    const watchUrl = `${BASE_URL}/watch/?series_id=${seriesId}&ep=1`;
+
+    let html = await fetchHtml(seriesUrl);
+    let $ = cheerio.load(html);
+    let episodes = [];
     const seen = new Set();
 
-    // ดึงปุ่มตอนจากหน้า series
-    $('a[href*="ep="], button[data-ep], .episode, .ep-btn, option').each((_, el) => {
-      const href = $(el).attr('href') || '';
-      const epMatch = href.match(/ep=(\d+)/);
-      const dataEp = $(el).attr('data-ep');
-      const ep = epMatch ? epMatch[1] : dataEp;
-      if (!ep || seen.has(ep)) return;
-      seen.add(ep);
-      const title = $(el).text().trim() || `ตอนที่ ${ep}`;
-      episodes.push({ ep, title });
-    });
+    const collect = (root$) => {
+      root$('a[href*="ep="], button[data-ep], button[data-id], .episode, .ep-btn, .ep-item, option').each((_, el) => {
+        const href = root$(el).attr('href') || '';
+        const epMatch = href.match(/[?&]ep=(\d+)/);
+        const dataEp = root$(el).attr('data-ep') || root$(el).attr('data-id');
+        const ep = epMatch ? epMatch[1] : dataEp;
+        if (!ep || seen.has(ep)) return;
+        seen.add(ep);
+        const title = root$(el).text().trim() || root$(el).attr('title') || `ตอนที่ ${ep}`;
+        episodes.push({ ep: String(ep), title });
+      });
+    };
 
-    // ถ้าไม่เจอจาก DOM ลอง regex ใน HTML
+    collect($);
+
+    // ถ้าไม่เจอในหน้า series ให้ไปดึงหน้า watch แทน
     if (!episodes.length) {
+      const watchHtml = await fetchHtml(watchUrl, seriesUrl);
+      const $w = cheerio.load(watchHtml);
+      collect($w);
+      // หาเลขตอนทั้งหมดจาก regex
       const re = /[?&]ep=(\d+)/g;
       let m;
-      while ((m = re.exec(html)) !== null) {
-        if (!seen.has(m[1])) { seen.add(m[1]); episodes.push({ ep: m[1], title: 'ตอนที่ ' + m[1] }); }
+      while ((m = re.exec(watchHtml)) !== null) {
+        if (!seen.has(m[1])) {
+          seen.add(m[1]);
+          episodes.push({ ep: m[1], title: 'ตอนที่ ' + m[1] });
+        }
       }
     }
 
-    episodes.sort((a,b)=> parseInt(a.ep) - parseInt(b.ep));
+    episodes.sort((a, b) => parseInt(a.ep) - parseInt(b.ep));
     res.json({ episodes });
   } catch (e) {
     res.json({ episodes: [], error: e.message });
@@ -435,29 +467,40 @@ app.get('/api/stream/:seriesId/:ep', async (req, res) => {
     const { seriesId, ep } = req.params;
     const watchUrl = `${BASE_URL}/watch/?series_id=${seriesId}&ep=${ep}`;
 
-    // 1) ดึงหน้า watch เพื่อเอา Cookie + token
+    // 1) เปิดหน้า watch ก่อนเพื่อรับ Cookie
     const html = await fetchHtml(watchUrl, `${BASE_URL}/series/${seriesId}/`);
 
-    // 2) ลองหา m3u8/mp4 ใน HTML ก่อน
-    let finalUrl = findM3u8(html);
+    let finalUrl = findVideoUrl(html);
 
-    // 3) ถ้าไม่เจอ ยิงไป playseries.php
+    // 2) ถ้าไม่เจอ ยิงไป playseries.php (POST)
     if (!finalUrl) {
       try {
         const raw = await postForm(`${BASE_URL}/watch/playseries.php`, {
           series_id: seriesId,
           ep: ep,
-          episode: ep
+          episode: ep,
+          id: seriesId
         }, watchUrl);
-        finalUrl = findM3u8(raw);
+        finalUrl = findVideoUrl(raw);
       } catch (_) {}
     }
 
-    // 4) ลอง playseries.php แบบ GET (บางเวอร์ชัน)
+    // 3) ลอง playseries.php (GET)
     if (!finalUrl) {
       try {
         const raw = await fetchHtml(`${BASE_URL}/watch/playseries.php?series_id=${seriesId}&ep=${ep}`, watchUrl);
-        finalUrl = findM3u8(raw);
+        finalUrl = findVideoUrl(raw);
+      } catch (_) {}
+    }
+
+    // 4) ลอง endpoint สำรอง ajax/player
+    if (!finalUrl) {
+      try {
+        const raw = await postForm(`${BASE_URL}/ajax/player.php`, {
+          series_id: seriesId,
+          ep: ep
+        }, watchUrl);
+        finalUrl = findVideoUrl(raw);
       } catch (_) {}
     }
 
@@ -532,5 +575,6 @@ app.get('/proxy', async (req, res) => {
   }
 });
 
+// ---------------- Start ----------------
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, () => console.log(`RongYok Web TV running on http://localhost:${PORT}`));
