@@ -82,7 +82,11 @@ function findVideoUrl(text) {
     /(https?:\/\/[^\s"'<>]+\.mp4(?:\?[^\s"'<>]*)?)/i,
     /"play_url"\s*:\s*"([^"]+)"/i,
     /"video_url"\s*:\s*"([^"]+)"/i,
-    /"url"\s*:\s*"(https?:[^"]+)"/i
+    /"videoUrl"\s*:\s*"([^"]+)"/i,
+    /"source"\s*:\s*"([^"]+)"/i,
+    /"file"\s*:\s*"([^"]+)"/i,
+    /"url"\s*:\s*"(https?:[^"]+)"/i,
+    /(https?:\/\/[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*)/i
   ];
   for (const p of pats) {
     const m = s.match(p);
@@ -363,19 +367,24 @@ app.get('/api/catalog', async (req, res) => {
   try {
     const search = req.query.search;
     const page = parseInt(req.query.page, 10) || 1;
+
     let url;
     if (search) {
-      url = page > 1 ? `${BASE_URL}/search/?q=${encodeURIComponent(search)}&page=${page}` : `${BASE_URL}/search/?q=${encodeURIComponent(search)}`;
+      url = `${BASE_URL}/search?q=${encodeURIComponent(search)}` + (page > 1 ? `&page=${page}` : '');
     } else {
-      url = page > 1 ? `${BASE_URL}/category/popular/?page=${page}` : `${BASE_URL}/category/popular/`;
+      url = page > 1
+        ? `${BASE_URL}/category/popular/page/${page}/`
+        : `${BASE_URL}/category/popular/`;
     }
+
     const html = await fetchHtml(url);
     const $ = cheerio.load(html);
     const metas = [];
     const seen = new Set();
 
-    $('a[href*="/series/"]').each((_, el) => {
-      const href = $(el).attr('href');
+    $('.movie-card').each((_, el) => {
+      const a = $(el).find('a[href*="/series/"]').first();
+      const href = a.attr('href');
       if (!href) return;
       const idMatch = href.match(/\/series\/(\d+)/);
       if (!idMatch) return;
@@ -383,81 +392,49 @@ app.get('/api/catalog', async (req, res) => {
       if (seen.has(id)) return;
       seen.add(id);
 
-      const parent = $(el).closest('.card, .item, .movie-item, article, div');
+      const imgTag = $(el).find('img').first();
+      let img = imgTag.attr('src') || '';
+      if (img.startsWith('/')) img = BASE_URL + img;
+      if (img.startsWith('//')) img = 'https:' + img;
+
       const title =
-        parent.find('.title, h2, h3, .name, .entry-title').text().trim() ||
-        $(el).attr('title') ||
-        parent.find('img').attr('alt') ||
-        $(el).text().trim() ||
+        $(el).find('.movie-tag').text().trim() ||
+        imgTag.attr('alt') ||
         ('เรื่อง #' + id);
 
-      let img =
-        parent.find('img').attr('data-src') ||
-        parent.find('img').attr('data-lazy-src') ||
-        parent.find('img').attr('src') ||
-        $(el).find('img').attr('data-src') ||
-        $(el).find('img').attr('src') ||
-        '';
-      if (img.startsWith('//')) img = 'https:' + img;
-      if (img.startsWith('/')) img = BASE_URL + img;
-
-      metas.push({ id, name: title.replace(/\\s+/g, ' ').trim(), poster: img });
+      metas.push({ id, name: title, poster: img });
     });
 
-    const hasNext = metas.length >= 12;
+    const hasNext = $('.cat-pager a[rel="next"], .cat-pager a[href*="/page/"]').length > 0;
     res.json({ metas, page, hasNext });
   } catch (e) {
     res.json({ metas: [], page: 1, hasNext: false, error: e.message });
   }
 });
 
-// ---------------- Meta (รายการตอน) ----------------
+// ---------------- Meta ----------------
 app.get('/api/meta/:seriesId', async (req, res) => {
   try {
     const seriesId = req.params.seriesId;
     const seriesUrl = `${BASE_URL}/series/${seriesId}/`;
-    const watchUrl = `${BASE_URL}/watch/?series_id=${seriesId}&ep=1`;
+    const html = await fetchHtml(seriesUrl);
 
-    let html = await fetchHtml(seriesUrl);
-    let $ = cheerio.load(html);
-    let episodes = [];
-    const seen = new Set();
-
-    const collect = (root$) => {
-      root$('a[href*="ep="], button[data-ep], button[data-id], .episode, .ep-btn, .ep-item, option').each((_, el) => {
-        const href = root$(el).attr('href') || '';
-        const epMatch = href.match(/[?&]ep=(\d+)/);
-        const dataEp = root$(el).attr('data-ep') || root$(el).attr('data-id');
-        const ep = epMatch ? epMatch[1] : dataEp;
-        if (!ep || seen.has(ep)) return;
-        seen.add(ep);
-        const title = root$(el).text().trim() || root$(el).attr('title') || `ตอนที่ ${ep}`;
-        episodes.push({ ep: String(ep), title });
-      });
-    };
-
-    collect($);
-
-    // ถ้าไม่เจอในหน้า series ให้ไปดึงหน้า watch แทน
-    if (!episodes.length) {
-      const watchHtml = await fetchHtml(watchUrl, seriesUrl);
-      const $w = cheerio.load(watchHtml);
-      collect($w);
-      // หาเลขตอนทั้งหมดจาก regex
-      const re = /[?&]ep=(\d+)/g;
-      let m;
-      while ((m = re.exec(watchHtml)) !== null) {
-        if (!seen.has(m[1])) {
-          seen.add(m[1]);
-          episodes.push({ ep: m[1], title: 'ตอนที่ ' + m[1] });
-        }
-      }
+    let totalEps = 0;
+    const jsonLdMatch = html.match(/"numberOfEpisodes"\s*:\s*(\d+)/);
+    if (jsonLdMatch) totalEps = parseInt(jsonLdMatch[1], 10);
+    if (!totalEps) {
+      const m = html.match(/<strong>(\d+)<\/strong>\s*ตอน/);
+      if (m) totalEps = parseInt(m[1], 10);
     }
 
-    episodes.sort((a, b) => parseInt(a.ep) - parseInt(b.ep));
-    res.json({ episodes });
+    const episodes = [];
+    for (let i = 1; i <= totalEps; i++) {
+      episodes.push({ ep: String(i), title: `ตอนที่ ${i}` });
+    }
+
+    res.json({ episodes, total: totalEps });
   } catch (e) {
-    res.json({ episodes: [], error: e.message });
+    res.json({ episodes: [], total: 0, error: e.message });
   }
 });
 
@@ -466,26 +443,38 @@ app.get('/api/stream/:seriesId/:ep', async (req, res) => {
   try {
     const { seriesId, ep } = req.params;
     const watchUrl = `${BASE_URL}/watch/?series_id=${seriesId}&ep=${ep}`;
+    const seriesUrl = `${BASE_URL}/series/${seriesId}/`;
 
-    // 1) เปิดหน้า watch ก่อนเพื่อรับ Cookie
-    const html = await fetchHtml(watchUrl, `${BASE_URL}/series/${seriesId}/`);
+    const html = await fetchHtml(watchUrl, seriesUrl);
 
     let finalUrl = findVideoUrl(html);
 
-    // 2) ถ้าไม่เจอ ยิงไป playseries.php (POST)
+    // ลองหาจาก iframe src แล้วตามไปดึง
+    if (!finalUrl) {
+      const $ = cheerio.load(html);
+      const iframeSrc = $('iframe[src]').first().attr('src');
+      if (iframeSrc) {
+        try {
+          let iframeUrl = iframeSrc;
+          if (iframeUrl.startsWith('//')) iframeUrl = 'https:' + iframeUrl;
+          if (iframeUrl.startsWith('/')) iframeUrl = BASE_URL + iframeUrl;
+          const embedHtml = await fetchHtml(iframeUrl, watchUrl);
+          finalUrl = findVideoUrl(embedHtml);
+        } catch (_) {}
+      }
+    }
+
+    // ลอง endpoint playseries.php (POST)
     if (!finalUrl) {
       try {
         const raw = await postForm(`${BASE_URL}/watch/playseries.php`, {
-          series_id: seriesId,
-          ep: ep,
-          episode: ep,
-          id: seriesId
+          series_id: seriesId, ep, episode: ep, id: seriesId
         }, watchUrl);
         finalUrl = findVideoUrl(raw);
       } catch (_) {}
     }
 
-    // 3) ลอง playseries.php (GET)
+    // ลอง GET playseries.php
     if (!finalUrl) {
       try {
         const raw = await fetchHtml(`${BASE_URL}/watch/playseries.php?series_id=${seriesId}&ep=${ep}`, watchUrl);
@@ -493,21 +482,11 @@ app.get('/api/stream/:seriesId/:ep', async (req, res) => {
       } catch (_) {}
     }
 
-    // 4) ลอง endpoint สำรอง ajax/player
-    if (!finalUrl) {
-      try {
-        const raw = await postForm(`${BASE_URL}/ajax/player.php`, {
-          series_id: seriesId,
-          ep: ep
-        }, watchUrl);
-        finalUrl = findVideoUrl(raw);
-      } catch (_) {}
-    }
-
     res.json({
       url: finalUrl,
       referer: watchUrl,
-      error: finalUrl ? undefined : 'ไม่พบลิงก์วิดีโอ'
+      error: finalUrl ? undefined : 'ไม่พบลิงก์วิดีโอ',
+      htmlSample: finalUrl ? undefined : html.slice(0, 2000)
     });
   } catch (e) {
     res.json({ url: '', error: e.message });
