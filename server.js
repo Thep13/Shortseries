@@ -80,10 +80,17 @@ app.get('/', (req, res) => {
   .top-btn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.06)}
   .hist-btn{background:#e84393 !important}
   .hist-btn:focus{box-shadow:0 0 0 4px rgba(232,67,147,.6) !important}
-  .search{display:flex;gap:8px;margin-bottom:14px}
+  .search{display:flex;gap:8px;margin-bottom:12px}
   .search input{flex:1;padding:10px;border-radius:8px;border:2px solid #333;background:#1a1a1f;color:#fff;font-size:14px}
   .search input:focus{outline:none;border-color:#6c5ce7}
   .search button{padding:10px 14px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-weight:600;cursor:pointer}
+  .search button:focus{outline:none;border-color:#fff}
+
+  #catTabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+  .cat-tab{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+  .cat-tab:focus{outline:none;border-color:#fff;background:#3b3b46;transform:scale(1.05)}
+  .cat-tab.active{background:#6c5ce7;color:#fff}
+
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
   .card{background:#1b1b20;border-radius:10px;overflow:hidden;cursor:pointer;border:3px solid transparent;transition:transform .15s,border-color .15s}
   .card:focus{outline:none;border-color:#6c5ce7;transform:scale(1.05);box-shadow:0 0 0 4px rgba(108,92,231,.4);z-index:1}
@@ -120,7 +127,6 @@ app.get('/', (req, res) => {
   #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
 
-  /* History Modal */
   #historyModal{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
   .hist-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap}
   .hist-head h2{margin:0;font-size:20px}
@@ -150,6 +156,13 @@ app.get('/', (req, res) => {
 <div class="search">
   <input id="q" placeholder="ค้นหาหนังสั้นจีน..." tabindex="0" />
   <button onclick="doSearch()" tabindex="0">ค้นหา</button>
+</div>
+<div id="catTabs">
+  <button class="cat-tab" data-cat="all" tabindex="0">ทั้งหมด</button>
+  <button class="cat-tab" data-cat="new" tabindex="0">มาใหม่</button>
+  <button class="cat-tab" data-cat="popular" tabindex="0">ยอดนิยม</button>
+  <button class="cat-tab" data-cat="thai" tabindex="0">พากย์ไทย</button>
+  <button class="cat-tab" data-cat="sub" tabindex="0">ซับไทย</button>
 </div>
 <div id="grid" class="grid">กำลังโหลด...</div>
 
@@ -188,7 +201,7 @@ app.get('/', (req, res) => {
 <script>
 let currentSeriesId='', currentEpNum=1, currentSeriesName='', currentSeriesPoster='', currentTotalEps=0;
 let currentRef='', hls=null;
-let currentSearch='', currentPage=1, loading=false;
+let currentSearch='', currentPage=1, currentCat='all', loading=false;
 let lastFocusedCard = null;
 
 const grid=document.getElementById('grid'), player=document.getElementById('player'),
@@ -204,27 +217,14 @@ const grid=document.getElementById('grid'), player=document.getElementById('play
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
 function isTV(){ return /TV|Android TV|SmartTV|BRAVIA|Web0S/i.test(navigator.userAgent) || window.innerWidth > 1200; }
 
-// ---------------- HISTORY (localStorage) ----------------
+// ---------------- HISTORY ----------------
 const HIST_KEY = 'rongyok_history_v1';
-
-function getHistory(){
-  try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); }
-  catch(_) { return []; }
-}
-function saveHistory(list){
-  try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch(_) {}
-}
+function getHistory(){ try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch(_) { return []; } }
+function saveHistory(list){ try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch(_) {} }
 function recordHistory(seriesId, seriesName, poster, epNum, totalEps){
   const list = getHistory();
   const idx = list.findIndex(h => h.seriesId === String(seriesId));
-  const item = {
-    seriesId: String(seriesId),
-    name: seriesName || ('ซีรี่ย์ #'+seriesId),
-    poster: poster || '',
-    ep: epNum,
-    total: totalEps || 0,
-    time: Date.now()
-  };
+  const item = { seriesId: String(seriesId), name: seriesName || ('ซีรี่ย์ #'+seriesId), poster: poster || '', ep: epNum, total: totalEps || 0, time: Date.now() };
   if (idx >= 0) list.splice(idx, 1);
   list.unshift(item);
   if (list.length > 20) list.length = 20;
@@ -237,8 +237,7 @@ function formatTimeAgo(ts){
   if (min < 60) return min + ' นาทีที่แล้ว';
   const hr = Math.floor(min/60);
   if (hr < 24) return hr + ' ชั่วโมงที่แล้ว';
-  const day = Math.floor(hr/24);
-  return day + ' วันที่แล้ว';
+  return Math.floor(hr/24) + ' วันที่แล้ว';
 }
 function openHistory(){
   const list = getHistory();
@@ -249,8 +248,7 @@ function openHistory(){
     list.forEach(h => {
       const pct = h.total > 0 ? Math.min(100, Math.round((h.ep / h.total) * 100)) : 0;
       const d = document.createElement('div');
-      d.className = 'hist-item';
-      d.tabIndex = 0;
+      d.className = 'hist-item'; d.tabIndex = 0;
       const posterHtml = h.poster ? '<img src="'+h.poster+'" onerror="this.style.display=\\'none\\'">' : '<div style="width:60px;height:80px;background:#333;border-radius:6px"></div>';
       d.innerHTML = posterHtml +
         '<div class="hist-info">' +
@@ -270,12 +268,7 @@ function openHistory(){
   historyModal.style.display = 'flex';
 }
 function closeHistory(){ historyModal.style.display = 'none'; }
-function clearHistory(){
-  if (confirm('ล้างประวัติการดูทั้งหมด?')){
-    saveHistory([]);
-    openHistory();
-  }
-}
+function clearHistory(){ if (confirm('ล้างประวัติการดูทั้งหมด?')){ saveHistory([]); openHistory(); } }
 
 // ---------------- Catalog ----------------
 function loadCatalog(search, append=false){
@@ -284,6 +277,7 @@ function loadCatalog(search, append=false){
   if(!append){ currentSearch=search||''; currentPage=1; grid.innerHTML='กำลังโหลด...'; }
   const params=new URLSearchParams();
   if(currentSearch) params.set('search', currentSearch);
+  params.set('cat', currentCat);
   params.set('page', currentPage);
   fetch('/api/catalog?'+params.toString()).then(r=>r.json()).then(data=>{
     loading=false;
@@ -316,6 +310,16 @@ function loadCatalog(search, append=false){
 function doSearch(){ loadCatalog(qInput.value.trim(), false); }
 loadCatalog('', false);
 
+document.querySelectorAll('.cat-tab').forEach(btn=>{
+  btn.onclick = ()=>{
+    document.querySelectorAll('.cat-tab').forEach(x=>x.classList.remove('active'));
+    btn.classList.add('active');
+    currentCat = btn.dataset.cat;
+    loadCatalog('', false);
+  };
+});
+document.querySelector('.cat-tab[data-cat="all"]').classList.add('active');
+
 function goHome(){
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
@@ -341,10 +345,7 @@ function backToEpisodes(){
   video.style.display = 'none';
   showStatus('เลือกตอนที่ต้องการเล่นด้านล่าง');
   const active = epsBox.querySelector('button.active') || epsBox.querySelector('button');
-  if(active){
-    active.focus();
-    active.scrollIntoView({behavior:'smooth', block:'center'});
-  }
+  if(active){ active.focus(); active.scrollIntoView({behavior:'smooth', block:'center'}); }
   const bp = document.getElementById('bottomPanel');
   if(bp) bp.scrollIntoView({behavior:'smooth', block:'end'});
 }
@@ -368,9 +369,7 @@ async function openMeta(seriesId, startEp=1, seriesName='', poster=''){
     let targetBtn = null;
     res.episodes.forEach((ep, i)=>{
       const b=document.createElement('button');
-      b.textContent=ep.title;
-      b.dataset.epNum=ep.ep;
-      b.tabIndex=0;
+      b.textContent=ep.title; b.dataset.epNum=ep.ep; b.tabIndex=0;
       b.onclick=()=>{
         document.querySelectorAll('#eps button').forEach(x=>x.classList.remove('active'));
         b.classList.add('active');
@@ -379,15 +378,8 @@ async function openMeta(seriesId, startEp=1, seriesName='', poster=''){
       epsBox.appendChild(b);
       if (String(ep.ep) === String(startEp)) targetBtn = b;
     });
-    if (targetBtn){
-      targetBtn.classList.add('active');
-      targetBtn.focus();
-      playEp(seriesId, targetBtn.dataset.epNum, targetBtn.textContent);
-    } else if (epsBox.querySelector('button')) {
-      const first = epsBox.querySelector('button');
-      first.focus();
-      playEp(seriesId, first.dataset.epNum, first.textContent);
-    }
+    if (targetBtn){ targetBtn.classList.add('active'); targetBtn.focus(); playEp(seriesId, targetBtn.dataset.epNum, targetBtn.textContent); }
+    else if (epsBox.querySelector('button')) { const first = epsBox.querySelector('button'); first.focus(); playEp(seriesId, first.dataset.epNum, first.textContent); }
   }catch(e){ epsBox.innerHTML='<span style="color:#e74c3c">Error: '+e.message+'</span>'; }
 }
 
@@ -415,10 +407,7 @@ async function playEp(seriesId, epNum, epTitle){
   recordHistory(seriesId, currentSeriesName, currentSeriesPoster, epNum, currentTotalEps);
   try{
     const res=await fetch('/api/stream/'+encodeURIComponent(seriesId)+'/'+encodeURIComponent(epNum)).then(r=>r.json());
-    if(!res.url){
-      showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบวิดีโอ'));
-      return;
-    }
+    if(!res.url){ showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบวิดีโอ')); return; }
     const proxied='/proxy?url='+encodeURIComponent(res.url)+'&ref='+encodeURIComponent(res.referer||currentRef);
     showStatus('กำลังเล่น...');
     if(Hls.isSupported() && res.url.includes('.m3u8')){
@@ -512,12 +501,18 @@ app.get('/proxy-img', async (req, res) => {
 app.get('/api/catalog', async (req, res) => {
   try {
     const search = req.query.search;
+    const cat = req.query.cat || 'all';
     const page = parseInt(req.query.page, 10) || 1;
+    const allowedCats = ['new', 'popular', 'all', 'thai', 'sub'];
+    const safeCat = allowedCats.includes(cat) ? cat : 'all';
+
     let url;
     if (search) {
       url = `${BASE_URL}/search?q=${encodeURIComponent(search)}` + (page > 1 ? `&page=${page}` : '');
     } else {
-      url = page > 1 ? `${BASE_URL}/category/popular/page/${page}/` : `${BASE_URL}/category/popular/`;
+      url = page > 1
+        ? `${BASE_URL}/category/${safeCat}/page/${page}/`
+        : `${BASE_URL}/category/${safeCat}/`;
     }
 
     const html = await fetchHtml(url);
@@ -543,7 +538,6 @@ app.get('/api/catalog', async (req, res) => {
 
       const title = $(el).find('.movie-tag').text().trim() || imgTag.attr('alt') || ('เรื่อง #' + id);
 
-      // ตรวจป้ายภาษา: .lang-badge dub / sub
       const badge = $(el).find('.lang-badge').first();
       let lang = '';
       if (badge.length) {
@@ -552,14 +546,11 @@ app.get('/api/catalog', async (req, res) => {
         else if (cls.includes('sub')) lang = 'sub';
       }
 
-      metas.push({
-        id, name: title, lang,
-        poster: '/proxy-img?url=' + encodeURIComponent(img)
-      });
+      metas.push({ id, name: title, lang, poster: '/proxy-img?url=' + encodeURIComponent(img) });
     });
 
     const hasNext = $('.cat-pager a[rel="next"], .cat-pager a[href*="/page/"]').length > 0;
-    res.json({ metas, page, hasNext });
+    res.json({ metas, page, hasNext, cat: safeCat });
   } catch (e) {
     res.json({ metas: [], page: 1, hasNext: false, error: e.message });
   }
