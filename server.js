@@ -46,25 +46,23 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
   return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
 }
 
-async function postForm(url, bodyObj, referer) {
-  const body = new URLSearchParams(bodyObj).toString();
+async function fetchJson(url, referer = BASE_URL + '/') {
   const headers = {
     'User-Agent': UA,
-    'Referer': referer,
-    'Origin': BASE_URL,
-    'X-Requested-With': 'XMLHttpRequest',
-    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-    'Accept': '*/*',
+    'Accept': 'application/json, text/plain, */*',
     'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
+    'Referer': referer,
+    'X-Requested-With': 'XMLHttpRequest',
     'Cookie': cookieJar
   };
-  const res = await axios.post(url, body, {
+  const res = await axios.get(url, {
     headers,
     timeout: 25000,
+    maxRedirects: 5,
     validateStatus: () => true
   });
   saveCookies(res.headers && res.headers['set-cookie']);
-  return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+  return res.data;
 }
 
 function cleanText(t) {
@@ -73,25 +71,6 @@ function cleanText(t) {
     .replace(/\\u0026/g, '&')
     .replace(/\\"/g, '"')
     .replace(/\\\\/g, '\\');
-}
-
-function findVideoUrl(text) {
-  const s = cleanText(text);
-  const pats = [
-    /(https?:\/\/[^\s"'<>]+\.m3u8(?:\?[^\s"'<>]*)?)/i,
-    /(https?:\/\/[^\s"'<>]+\.mp4(?:\?[^\s"'<>]*)?)/i,
-    /"video_url"\s*:\s*"([^"]+)"/i,
-    /"videoUrl"\s*:\s*"([^"]+)"/i,
-    /"play_url"\s*:\s*"([^"]+)"/i,
-    /"source"\s*:\s*"([^"]+)"/i,
-    /"file"\s*:\s*"([^"]+)"/i,
-    /"url"\s*:\s*"(https?:[^"]+)"/i
-  ];
-  for (const p of pats) {
-    const m = s.match(p);
-    if (m && m[1]) return m[1];
-  }
-  return '';
 }
 
 // ---------------- Web UI ----------------
@@ -182,7 +161,7 @@ app.get('/', (req, res) => {
 </div>
 
 <script>
-let currentSeriesId='', currentEpId='', currentEpNum=1, currentRef='', hls=null;
+let currentSeriesId='', currentEpNum=1, currentRef='', hls=null;
 let currentSearch='', currentPage=1, loading=false;
 let lastFocusedCard = null;
 
@@ -269,13 +248,12 @@ async function openMeta(seriesId){
     res.episodes.forEach((ep, i)=>{
       const b=document.createElement('button');
       b.textContent=ep.title;
-      b.dataset.epId=ep.id;
       b.dataset.epNum=ep.ep;
       b.tabIndex=0;
       b.onclick=()=>{
         document.querySelectorAll('#eps button').forEach(x=>x.classList.remove('active'));
         b.classList.add('active');
-        playEp(seriesId, ep.id, ep.ep, ep.title);
+        playEp(seriesId, ep.ep, ep.title);
       };
       epsBox.appendChild(b);
       if(i===0) setTimeout(()=>b.focus(), 200);
@@ -298,14 +276,13 @@ function exitFullscreen(){
   document.body.classList.remove('is-fullscreen');
 }
 
-async function playEp(seriesId, epId, epNum, epTitle){
-  currentEpId=epId; currentEpNum=epNum;
-  pTitle.textContent=epTitle||('ตอนที่ '+epNum);
+async function playEp(seriesId, epNum, epTitle){
+  currentEpNum=epNum; pTitle.textContent=epTitle||('ตอนที่ '+epNum);
   showStatus('กำลังดึงลิงก์เล่น...');
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
   try{
-    const res=await fetch('/api/stream/'+encodeURIComponent(seriesId)+'/'+encodeURIComponent(epId)+'?epnum='+epNum).then(r=>r.json());
+    const res=await fetch('/api/stream/'+encodeURIComponent(seriesId)+'/'+encodeURIComponent(epNum)).then(r=>r.json());
     if(!res.url){
       showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบวิดีโอ'));
       return;
@@ -473,7 +450,6 @@ app.get('/api/meta/:seriesId', async (req, res) => {
         if (data.episodes && data.episodes.length) {
           episodes = data.episodes.map(ep => ({
             ep: String(ep.episode_number),
-            id: String(ep.id),
             title: `ตอนที่ ${ep.episode_number}`
           }));
         }
@@ -488,7 +464,7 @@ app.get('/api/meta/:seriesId', async (req, res) => {
         if (mm) totalEps = parseInt(mm[1], 10);
       }
       for (let i = 1; i <= totalEps; i++) {
-        episodes.push({ ep: String(i), id: String(i), title: `ตอนที่ ${i}` });
+        episodes.push({ ep: String(i), title: `ตอนที่ ${i}` });
       }
     }
 
@@ -499,64 +475,44 @@ app.get('/api/meta/:seriesId', async (req, res) => {
   }
 });
 
-// ---------------- Stream ----------------
-app.get('/api/stream/:seriesId/:epId', async (req, res) => {
+// ---------------- Stream (ดึงจาก playseries.php) ----------------
+app.get('/api/stream/:seriesId/:epNum', async (req, res) => {
   try {
-    const { seriesId, epId } = req.params;
-    const epNum = req.query.epnum || '1';
+    const { seriesId, epNum } = req.params;
     const watchUrl = `${BASE_URL}/watch/?series_id=${seriesId}&ep=${epNum}`;
     const seriesUrl = `${BASE_URL}/series/${seriesId}/`;
 
-    const html = await fetchHtml(watchUrl, seriesUrl);
-    let finalUrl = findVideoUrl(html);
+    // 1) เปิดหน้า watch ก่อนเพื่อรับ Cookie session
+    await fetchHtml(watchUrl, seriesUrl);
 
-    // เดา endpoint: /watch/playseries.php POST
-    if (!finalUrl) {
-      try {
-        const raw = await postForm(`${BASE_URL}/watch/playseries.php`, {
-          series_id: seriesId,
-          episode_id: epId,
-          ep: epNum,
-          id: epId
-        }, watchUrl);
-        finalUrl = findVideoUrl(raw);
-      } catch (_) {}
+    // 2) ยิง playseries.php (GET) ตามที่ watch.js ใช้
+    const apiUrl = `${BASE_URL}/watch/playseries.php?series_id=${encodeURIComponent(seriesId)}&ep=${encodeURIComponent(epNum)}`;
+    const data = await fetchJson(apiUrl, watchUrl);
+
+    let videoUrl = '';
+    if (data && typeof data === 'object') {
+      if (data.video_url) videoUrl = data.video_url;
+      else if (data.url) videoUrl = data.url;
+      else if (data.file) videoUrl = data.file;
+    } else if (typeof data === 'string') {
+      const m = data.match(/"(?:video_url|url|file)"\s*:\s*"([^"]+)"/i);
+      if (m) videoUrl = cleanText(m[1]);
     }
 
-    // GET
-    if (!finalUrl) {
+    // 3) ถ้าไม่ได้ URL ลอง GET playseries.php แบบไม่มี ep (case อื่น)
+    if (!videoUrl) {
       try {
-        const raw = await fetchHtml(`${BASE_URL}/watch/playseries.php?series_id=${seriesId}&episode_id=${epId}&ep=${epNum}`, watchUrl);
-        finalUrl = findVideoUrl(raw);
-      } catch (_) {}
-    }
-
-    // ลอง API อื่นๆ
-    if (!finalUrl) {
-      for (const path of [
-        '/watch/play.php',
-        '/api/play.php',
-        '/api/episode.php',
-        '/watch/get_video.php',
-        '/watch/getvideo.php',
-        '/watch/stream.php'
-      ]) {
-        try {
-          const raw = await postForm(BASE_URL + path, {
-            series_id: seriesId, episode_id: epId, ep: epNum, id: epId
-          }, watchUrl);
-          finalUrl = findVideoUrl(raw);
-          if (finalUrl) break;
-        } catch (_) {}
-      }
+        const apiUrl2 = `${BASE_URL}/watch/playseries.php?series_id=${encodeURIComponent(seriesId)}&episode=${encodeURIComponent(epNum)}`;
+        const data2 = await fetchJson(apiUrl2, watchUrl);
+        if (data2 && data2.video_url) videoUrl = data2.video_url;
+      } catch(_) {}
     }
 
     res.json({
-      url: finalUrl,
+      url: videoUrl,
       referer: watchUrl,
-      episodeId: epId,
-      error: finalUrl ? undefined : 'ไม่พบลิงก์วิดีโอ',
-      htmlSample: finalUrl ? undefined : html.slice(0, 1500)
+      raw: videoUrl ? undefined : data,
+      error: videoUrl ? undefined : 'ไม่พบ video_url จาก playseries.php'
     });
   } catch (e) {
     res.json({ url: '', error: e.message });
