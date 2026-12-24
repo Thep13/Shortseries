@@ -80,13 +80,12 @@ function findVideoUrl(text) {
   const pats = [
     /(https?:\/\/[^\s"'<>]+\.m3u8(?:\?[^\s"'<>]*)?)/i,
     /(https?:\/\/[^\s"'<>]+\.mp4(?:\?[^\s"'<>]*)?)/i,
-    /"play_url"\s*:\s*"([^"]+)"/i,
     /"video_url"\s*:\s*"([^"]+)"/i,
     /"videoUrl"\s*:\s*"([^"]+)"/i,
+    /"play_url"\s*:\s*"([^"]+)"/i,
     /"source"\s*:\s*"([^"]+)"/i,
     /"file"\s*:\s*"([^"]+)"/i,
-    /"url"\s*:\s*"(https?:[^"]+)"/i,
-    /(https?:\/\/[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*)/i
+    /"url"\s*:\s*"(https?:[^"]+)"/i
   ];
   for (const p of pats) {
     const m = s.match(p);
@@ -183,7 +182,7 @@ app.get('/', (req, res) => {
 </div>
 
 <script>
-let currentSeriesId='', currentEp=1, currentRef='', hls=null;
+let currentSeriesId='', currentEpId='', currentEpNum=1, currentRef='', hls=null;
 let currentSearch='', currentPage=1, loading=false;
 let lastFocusedCard = null;
 
@@ -268,11 +267,15 @@ async function openMeta(seriesId){
     epsBox.innerHTML='';
     if(!res.episodes||!res.episodes.length){ epsBox.innerHTML='<span style="color:#888">ไม่พบตอน</span>'; return; }
     res.episodes.forEach((ep, i)=>{
-      const b=document.createElement('button'); b.textContent=ep.title; b.dataset.ep=ep.ep; b.tabIndex=0;
+      const b=document.createElement('button');
+      b.textContent=ep.title;
+      b.dataset.epId=ep.id;
+      b.dataset.epNum=ep.ep;
+      b.tabIndex=0;
       b.onclick=()=>{
         document.querySelectorAll('#eps button').forEach(x=>x.classList.remove('active'));
         b.classList.add('active');
-        playEp(seriesId, ep.ep, ep.title);
+        playEp(seriesId, ep.id, ep.ep, ep.title);
       };
       epsBox.appendChild(b);
       if(i===0) setTimeout(()=>b.focus(), 200);
@@ -295,14 +298,18 @@ function exitFullscreen(){
   document.body.classList.remove('is-fullscreen');
 }
 
-async function playEp(seriesId, ep, epTitle){
-  currentEp=ep; pTitle.textContent=epTitle||('ตอนที่ '+ep);
+async function playEp(seriesId, epId, epNum, epTitle){
+  currentEpId=epId; currentEpNum=epNum;
+  pTitle.textContent=epTitle||('ตอนที่ '+epNum);
   showStatus('กำลังดึงลิงก์เล่น...');
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
   try{
-    const res=await fetch('/api/stream/'+encodeURIComponent(seriesId)+'/'+encodeURIComponent(ep)).then(r=>r.json());
-    if(!res.url){ showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบวิดีโอ')); return; }
+    const res=await fetch('/api/stream/'+encodeURIComponent(seriesId)+'/'+encodeURIComponent(epId)+'?epnum='+epNum).then(r=>r.json());
+    if(!res.url){
+      showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบวิดีโอ'));
+      return;
+    }
     const proxied='/proxy?url='+encodeURIComponent(res.url)+'&ref='+encodeURIComponent(res.referer||currentRef);
     showStatus('กำลังเล่น...');
     if(Hls.isSupported() && res.url.includes('.m3u8')){
@@ -320,6 +327,7 @@ async function playEp(seriesId, ep, epTitle){
         if(isTV()) await enterFullscreen();
         showStatus('');
       };
+      video.onerror = ()=> showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
     }
   }catch(e){ showStatus('Error: '+e.message); }
 }
@@ -362,12 +370,43 @@ document.addEventListener('keydown', (e)=>{
 </html>`);
 });
 
+// ---------------- Image Proxy ----------------
+app.get('/proxy-img', async (req, res) => {
+  try {
+    let target = req.query.url;
+    if (!target) return res.status(400).send('missing url');
+    if (target.startsWith('/')) target = BASE_URL + target;
+    if (target.startsWith('//')) target = 'https:' + target;
+    try { target = new URL(target).toString(); } catch(_) {}
+
+    const r = await axios.get(target, {
+      responseType: 'stream',
+      headers: {
+        'User-Agent': UA,
+        'Referer': BASE_URL + '/',
+        'Origin': BASE_URL,
+        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8'
+      },
+      timeout: 30000,
+      maxRedirects: 5,
+      validateStatus: () => true
+    });
+    const ct = r.headers['content-type'] || 'image/webp';
+    res.setHeader('Content-Type', ct);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    r.data.pipe(res);
+  } catch (e) {
+    res.status(500).send('img proxy error: ' + e.message);
+  }
+});
+
 // ---------------- Catalog ----------------
 app.get('/api/catalog', async (req, res) => {
   try {
     const search = req.query.search;
     const page = parseInt(req.query.page, 10) || 1;
-
     let url;
     if (search) {
       url = `${BASE_URL}/search?q=${encodeURIComponent(search)}` + (page > 1 ? `&page=${page}` : '');
@@ -396,13 +435,18 @@ app.get('/api/catalog', async (req, res) => {
       let img = imgTag.attr('src') || '';
       if (img.startsWith('/')) img = BASE_URL + img;
       if (img.startsWith('//')) img = 'https:' + img;
+      try { img = new URL(img).toString(); } catch(_) {}
 
       const title =
         $(el).find('.movie-tag').text().trim() ||
         imgTag.attr('alt') ||
         ('เรื่อง #' + id);
 
-      metas.push({ id, name: title, poster: img });
+      metas.push({
+        id,
+        name: title,
+        poster: '/proxy-img?url=' + encodeURIComponent(img)
+      });
     });
 
     const hasNext = $('.cat-pager a[rel="next"], .cat-pager a[href*="/page/"]').length > 0;
@@ -416,77 +460,103 @@ app.get('/api/catalog', async (req, res) => {
 app.get('/api/meta/:seriesId', async (req, res) => {
   try {
     const seriesId = req.params.seriesId;
+    const watchUrl = `${BASE_URL}/watch/?series_id=${seriesId}`;
     const seriesUrl = `${BASE_URL}/series/${seriesId}/`;
-    const html = await fetchHtml(seriesUrl);
+    const html = await fetchHtml(watchUrl, seriesUrl);
 
-    let totalEps = 0;
-    const jsonLdMatch = html.match(/"numberOfEpisodes"\s*:\s*(\d+)/);
-    if (jsonLdMatch) totalEps = parseInt(jsonLdMatch[1], 10);
-    if (!totalEps) {
-      const m = html.match(/<strong>(\d+)<\/strong>\s*ตอน/);
-      if (m) totalEps = parseInt(m[1], 10);
+    const m = html.match(/const\s+seriesData\s*=\s*(\{[\s\S]*?\});/);
+    let episodes = [];
+
+    if (m) {
+      try {
+        const data = JSON.parse(m[1]);
+        if (data.episodes && data.episodes.length) {
+          episodes = data.episodes.map(ep => ({
+            ep: String(ep.episode_number),
+            id: String(ep.id),
+            title: `ตอนที่ ${ep.episode_number}`
+          }));
+        }
+      } catch(_) {}
     }
 
-    const episodes = [];
-    for (let i = 1; i <= totalEps; i++) {
-      episodes.push({ ep: String(i), title: `ตอนที่ ${i}` });
+    if (!episodes.length) {
+      const jsonLdMatch = html.match(/"numberOfEpisodes"\s*:\s*(\d+)/);
+      let totalEps = jsonLdMatch ? parseInt(jsonLdMatch[1], 10) : 0;
+      if (!totalEps) {
+        const mm = html.match(/<strong>(\d+)<\/strong>\s*ตอน/);
+        if (mm) totalEps = parseInt(mm[1], 10);
+      }
+      for (let i = 1; i <= totalEps; i++) {
+        episodes.push({ ep: String(i), id: String(i), title: `ตอนที่ ${i}` });
+      }
     }
 
-    res.json({ episodes, total: totalEps });
+    episodes.sort((a, b) => parseInt(a.ep) - parseInt(b.ep));
+    res.json({ episodes, total: episodes.length });
   } catch (e) {
     res.json({ episodes: [], total: 0, error: e.message });
   }
 });
 
 // ---------------- Stream ----------------
-app.get('/api/stream/:seriesId/:ep', async (req, res) => {
+app.get('/api/stream/:seriesId/:epId', async (req, res) => {
   try {
-    const { seriesId, ep } = req.params;
-    const watchUrl = `${BASE_URL}/watch/?series_id=${seriesId}&ep=${ep}`;
+    const { seriesId, epId } = req.params;
+    const epNum = req.query.epnum || '1';
+    const watchUrl = `${BASE_URL}/watch/?series_id=${seriesId}&ep=${epNum}`;
     const seriesUrl = `${BASE_URL}/series/${seriesId}/`;
 
     const html = await fetchHtml(watchUrl, seriesUrl);
-
     let finalUrl = findVideoUrl(html);
 
-    // ลองหาจาก iframe src แล้วตามไปดึง
-    if (!finalUrl) {
-      const $ = cheerio.load(html);
-      const iframeSrc = $('iframe[src]').first().attr('src');
-      if (iframeSrc) {
-        try {
-          let iframeUrl = iframeSrc;
-          if (iframeUrl.startsWith('//')) iframeUrl = 'https:' + iframeUrl;
-          if (iframeUrl.startsWith('/')) iframeUrl = BASE_URL + iframeUrl;
-          const embedHtml = await fetchHtml(iframeUrl, watchUrl);
-          finalUrl = findVideoUrl(embedHtml);
-        } catch (_) {}
-      }
-    }
-
-    // ลอง endpoint playseries.php (POST)
+    // เดา endpoint: /watch/playseries.php POST
     if (!finalUrl) {
       try {
         const raw = await postForm(`${BASE_URL}/watch/playseries.php`, {
-          series_id: seriesId, ep, episode: ep, id: seriesId
+          series_id: seriesId,
+          episode_id: epId,
+          ep: epNum,
+          id: epId
         }, watchUrl);
         finalUrl = findVideoUrl(raw);
       } catch (_) {}
     }
 
-    // ลอง GET playseries.php
+    // GET
     if (!finalUrl) {
       try {
-        const raw = await fetchHtml(`${BASE_URL}/watch/playseries.php?series_id=${seriesId}&ep=${ep}`, watchUrl);
+        const raw = await fetchHtml(`${BASE_URL}/watch/playseries.php?series_id=${seriesId}&episode_id=${epId}&ep=${epNum}`, watchUrl);
         finalUrl = findVideoUrl(raw);
       } catch (_) {}
+    }
+
+    // ลอง API อื่นๆ
+    if (!finalUrl) {
+      for (const path of [
+        '/watch/play.php',
+        '/api/play.php',
+        '/api/episode.php',
+        '/watch/get_video.php',
+        '/watch/getvideo.php',
+        '/watch/stream.php'
+      ]) {
+        try {
+          const raw = await postForm(BASE_URL + path, {
+            series_id: seriesId, episode_id: epId, ep: epNum, id: epId
+          }, watchUrl);
+          finalUrl = findVideoUrl(raw);
+          if (finalUrl) break;
+        } catch (_) {}
+      }
     }
 
     res.json({
       url: finalUrl,
       referer: watchUrl,
+      episodeId: epId,
       error: finalUrl ? undefined : 'ไม่พบลิงก์วิดีโอ',
-      htmlSample: finalUrl ? undefined : html.slice(0, 2000)
+      htmlSample: finalUrl ? undefined : html.slice(0, 1500)
     });
   } catch (e) {
     res.json({ url: '', error: e.message });
