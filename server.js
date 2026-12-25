@@ -102,7 +102,7 @@ app.get('/', (req, res) => {
   .card .lang-badge.sub{background:#10b981}
 
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
-  #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center}
+  #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center;min-height:0}
   #video{width:100%;height:100%;background:#000;outline:none;object-fit:contain}
 
   #floatingBar{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:30;pointer-events:none}
@@ -114,7 +114,7 @@ app.get('/', (req, res) => {
   .pTitle{color:#fff;font-size:14px;font-weight:600;background:rgba(0,0,0,.65);padding:8px 14px;border-radius:10px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
   #status{position:absolute;top:70px;left:14px;background:rgba(0,0,0,.85);padding:10px 14px;border-radius:8px;font-size:13px;display:none;max-width:85%;z-index:20}
 
-  #bottomPanel{background:#111;border-top:1px solid #222;max-height:34vh;overflow-y:auto}
+  #bottomPanel{background:#111;border-top:1px solid #222;max-height:34vh;overflow-y:auto;transition:max-height .3s}
   #eps{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
   #eps button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:10px 16px;border-radius:6px;font-size:13px;cursor:pointer;font-weight:500}
   #eps button:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.6);background:#3b3b46;transform:scale(1.05)}
@@ -126,6 +126,11 @@ app.get('/', (req, res) => {
 
   #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
+
+  /* ✅ โหมดกลับไปเลือกตอน — video ด้านบน eps ด้านล่าง */
+  body.in-ep-select #videoWrap{flex:0 0 40%; height:40vh}
+  body.in-ep-select #bottomPanel{max-height:60vh;flex:1}
+  body.in-ep-select #floatingBar{top:8px}
 
   #historyModal{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
   .hist-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap}
@@ -321,6 +326,7 @@ document.querySelectorAll('.cat-tab').forEach(btn=>{
 document.querySelector('.cat-tab[data-cat="all"]').classList.add('active');
 
 function goHome(){
+  document.body.classList.remove('in-ep-select');
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
   video.removeAttribute('src');
@@ -334,23 +340,21 @@ function goHome(){
   }, 150);
 }
 
+// ✅ backToEpisodes: ไม่ pause/ไม่ destroy — แค่ย่อ video + โชว์ EP ด้านล่าง
 function backToEpisodes(){
-  try { video.pause(); } catch(_) {}
-  if(hls){ hls.destroy(); hls=null; }
-  try { video.removeAttribute('src'); video.load(); } catch(_) {}
   if(document.fullscreenElement){
     document.exitFullscreen().catch(()=>{});
     document.body.classList.remove('is-fullscreen');
   }
-  video.style.display = 'none';
-  showStatus('เลือกตอนที่ต้องการเล่นด้านล่าง');
+  document.body.classList.add('in-ep-select');
+  video.style.display = '';
+  showStatus('กำลังเล่นตอนที่ ' + currentEpNum + ' อยู่ด้านบน');
   const active = epsBox.querySelector('button.active') || epsBox.querySelector('button');
-  if(active){ active.focus(); active.scrollIntoView({behavior:'smooth', block:'center'}); }
-  const bp = document.getElementById('bottomPanel');
-  if(bp) bp.scrollIntoView({behavior:'smooth', block:'end'});
+  if(active){ active.focus(); active.scrollIntoView({behavior:'smooth', block:'nearest'}); }
 }
 
 async function openMeta(seriesId, startEp=1, seriesName='', poster=''){
+  document.body.classList.remove('in-ep-select');
   currentSeriesId=seriesId; currentRef='https://rongyok.com/series/'+seriesId+'/';
   currentSeriesName = seriesName || ('ซีรี่ย์ #'+seriesId);
   currentSeriesPoster = poster || '';
@@ -399,6 +403,14 @@ function exitFullscreen(){
 }
 
 async function playEp(seriesId, epNum, epTitle){
+  // ✅ ถ้าเป็นตอนเดิมที่กำลังเล่น → แค่กลับไปเต็มจอ ไม่โหลดใหม่
+  if (String(seriesId) === String(currentSeriesId) && String(epNum) === String(currentEpNum) && video.src) {
+    document.body.classList.remove('in-ep-select');
+    video.style.display = '';
+    showStatus('');
+    return;
+  }
+  document.body.classList.remove('in-ep-select');
   currentEpNum=epNum; pTitle.textContent=(epTitle||('ตอนที่ '+epNum));
   video.style.display = '';
   showStatus('กำลังดึงลิงก์เล่น...');
@@ -449,6 +461,7 @@ document.addEventListener('keydown', (e)=>{
   if(e.key==='Escape' || e.key==='GoBack' || e.key==='Backspace' || e.keyCode===4){
     if(historyModal.style.display==='flex'){ e.preventDefault(); closeHistory(); return; }
     if(document.fullscreenElement){ e.preventDefault(); exitFullscreen(); return; }
+    if(document.body.classList.contains('in-ep-select')){ e.preventDefault(); document.body.classList.remove('in-ep-select'); return; }
     if(player.style.display==='flex'){ e.preventDefault(); backToEpisodes(); return; }
   }
   if(e.key==='MediaPlayPause'){ e.preventDefault(); if(video.paused) video.play(); else video.pause(); return; }
