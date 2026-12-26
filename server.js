@@ -34,6 +34,78 @@ async function fetchHtml(url){
   }
 }
 
+// ---------------- Image Proxy ----------------
+app.get('/proxy-img', async (req, res) => {
+  try {
+    let target = req.query.url;
+    if (!target) return res.status(400).send('missing url');
+    if (target.startsWith('/')) target = BASE_URL + target;
+    if (target.startsWith('//')) target = 'https:' + target;
+
+    const imgKey = 'img:' + target;
+    const cachedImg = getCache(imgKey);
+    if (cachedImg) {
+      res.setHeader('Content-Type', cachedImg.ct);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.send(cachedImg.buf);
+    }
+
+    const r = await axios.get(target, {
+      responseType: 'arraybuffer',
+      headers: {
+        'User-Agent': UA,
+        'Referer': BASE_URL + '/',
+        'Origin': BASE_URL,
+        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8'
+      },
+      timeout: 20000,
+      maxRedirects: 5,
+      validateStatus: () => true
+    });
+
+    const ct = r.headers['content-type'] || 'image/webp';
+    const buf = Buffer.from(r.data);
+    console.log('[proxy-img]', target, 'status=', r.status, 'ct=', ct, 'size=', buf.length);
+
+    setCache(imgKey, { ct, buf }, 10 * 60 * 1000);
+    res.setHeader('Content-Type', ct);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.send(buf);
+  } catch (e) {
+    res.status(500).send('img proxy error: ' + e.message);
+  }
+});
+
+// ---------------- Debug Image ----------------
+app.get('/api/debug-img', async (req, res) => {
+  const url = req.query.url;
+  if (!url) return res.status(400).send('missing url');
+  try {
+    const r = await axios.get(url, {
+      responseType: 'arraybuffer',
+      headers: {
+        'User-Agent': UA,
+        'Referer': BASE_URL + '/',
+        'Origin': BASE_URL,
+        'Accept': 'image/*,*/*;q=0.8'
+      },
+      timeout: 20000,
+      maxRedirects: 5,
+      validateStatus: () => true
+    });
+    res.json({
+      url,
+      status: r.status,
+      contentType: r.headers['content-type'],
+      size: r.data ? r.data.length : 0
+    });
+  } catch (e) {
+    res.json({ url, error: e.message });
+  }
+});
+
 // ---------------- Diag ----------------
 app.get('/api/diag', async (req, res) => {
   const results = [];
@@ -65,20 +137,7 @@ const CAT_MAP = {
   '/category/thai/': '/category/thai/',
   '/category/sub/': '/category/sub/',
   '/category/new/': '/category/new/',
-  '/category/popular/': '/category/popular/',
-  '/category/drama/': '/category/drama/',
-  '/category/love/': '/category/love/',
-  '/category/revenge/': '/category/revenge/',
-  '/category/ceo-billionaire/': '/category/ceo-billionaire/',
-  '/category/hidden-identity/': '/category/hidden-identity/',
-  '/category/system-cheat/': '/category/system-cheat/',
-  '/category/transmigration/': '/category/transmigration/',
-  '/category/fantasy/': '/category/fantasy/',
-  '/category/rebirth/': '/category/rebirth/',
-  '/category/xianxia/': '/category/xianxia/',
-  '/category/true-heir/': '/category/true-heir/',
-  '/category/mature/': '/category/mature/',
-  '/category/mind-reader/': '/category/mind-reader/'
+  '/category/popular/': '/category/popular/'
 };
 
 app.get('/api/catalog', async (req, res) => {
@@ -120,11 +179,52 @@ app.get('/api/catalog', async (req, res) => {
     const hasNext = $('nav.cat-pager a[rel="next"]').length > 0;
     const result = { metas, page, hasNext, cat };
     setCache(cacheKey, result);
-    console.log('[catalog]', cat, 'page', page, 'items=', metas.length, 'hasNext=', hasNext);
     res.json(result);
   } catch (e) {
-    console.error('[catalog err]', e.message);
     res.json({ metas: [], page: 1, hasNext: false, error: e.message });
+  }
+});
+
+// ---------------- Search API ----------------
+app.get('/api/search', async (req, res) => {
+  try {
+    const q = (req.query.q || '').trim();
+    if (!q) return res.json({ metas: [] });
+    const cacheKey = `search:${q}`;
+    const cached = getCache(cacheKey);
+    if (cached) return res.json(cached);
+
+    const html = await fetchHtml(`${BASE_URL}/search?q=${encodeURIComponent(q)}`);
+    const $ = cheerio.load(html);
+    const metas = [];
+    const seen = new Set();
+
+    $('.movie-card').each((_, el) => {
+      const $el = $(el);
+      const a = $el.find('a[href^="/series/"]').first();
+      const href = a.attr('href');
+      if (!href) return;
+      const slug = href.split('/').filter(Boolean).pop();
+      if (!slug || seen.has(slug)) return;
+      seen.add(slug);
+
+      const imgTag = $el.find('img').first();
+      let poster = imgTag.attr('src') || '';
+      if (poster.startsWith('/')) poster = BASE_URL + poster;
+      const name = $el.find('.movie-tag').text().trim() || imgTag.attr('alt') || slug;
+      const langText = $el.find('.lang-badge').text().trim();
+      let lang = '';
+      if (langText.includes('พากย์')) lang = 'dub';
+      else if (langText.includes('ซับ')) lang = 'sub';
+
+      metas.push({ slug, name, poster, lang });
+    });
+
+    const result = { metas };
+    setCache(cacheKey, result);
+    res.json(result);
+  } catch (e) {
+    res.json({ metas: [], error: e.message });
   }
 });
 
@@ -195,7 +295,13 @@ function renderCard(m, append, i){
   let badges = '';
   if (m.lang === 'dub') badges += '<span class="lang-badge dub">พากย์ไทย</span>';
   else if (m.lang === 'sub') badges += '<span class="lang-badge sub">ซับไทย</span>';
-  d.innerHTML = '<div class="poster">'+badges+(m.poster ? '<img src="'+m.poster+'" loading="lazy" onerror="this.style.display=\\'none\\'">' : '')+'</div><div class="t">'+m.name+'</div>';
+
+  const proxiedPoster = m.poster ? '/proxy-img?url=' + encodeURIComponent(m.poster) : '';
+  const imgHtml = proxiedPoster
+    ? '<img src="'+proxiedPoster+'" loading="lazy" onerror="this.style.display=\\'none\\'">'
+    : '';
+
+  d.innerHTML = '<div class="poster">'+badges+imgHtml+'</div><div class="t">'+m.name+'</div>';
   grid.appendChild(d);
   if (append && i === 0) d.focus();
 }
@@ -274,51 +380,8 @@ loadCatalog(false);
 </html>`);
 });
 
-// ---------------- Search API ----------------
-app.get('/api/search', async (req, res) => {
-  try {
-    const q = (req.query.q || '').trim();
-    if (!q) return res.json({ metas: [] });
-    const cacheKey = `search:${q}`;
-    const cached = getCache(cacheKey);
-    if (cached) return res.json(cached);
-
-    const html = await fetchHtml(`${BASE_URL}/search?q=${encodeURIComponent(q)}`);
-    const $ = cheerio.load(html);
-    const metas = [];
-    const seen = new Set();
-
-    $('.movie-card').each((_, el) => {
-      const $el = $(el);
-      const a = $el.find('a[href^="/series/"]').first();
-      const href = a.attr('href');
-      if (!href) return;
-      const slug = href.split('/').filter(Boolean).pop();
-      if (!slug || seen.has(slug)) return;
-      seen.add(slug);
-
-      const imgTag = $el.find('img').first();
-      let poster = imgTag.attr('src') || '';
-      if (poster.startsWith('/')) poster = BASE_URL + poster;
-      const name = $el.find('.movie-tag').text().trim() || imgTag.attr('alt') || slug;
-      const langText = $el.find('.lang-badge').text().trim();
-      let lang = '';
-      if (langText.includes('พากย์')) lang = 'dub';
-      else if (langText.includes('ซับ')) lang = 'sub';
-
-      metas.push({ slug, name, poster, lang });
-    });
-
-    const result = { metas };
-    setCache(cacheKey, result);
-    res.json(result);
-  } catch (e) {
-    res.json({ metas: [], error: e.message });
-  }
-});
-
 // ---------------- Start ----------------
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, () => {
-  console.log(`RongYok Web TV running on http://localhost:${PORT}`);
+  console.log(`Shortseries Web TV running on http://localhost:${PORT}`);
 });
