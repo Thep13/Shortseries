@@ -1,7 +1,7 @@
 {
-  "name": "shortseries",
+  "name": "rongyok-web",
   "version": "1.0.0",
-  "description": "RongYok Short Series Web TV Server",
+  "description": "RongYok Web TV Server",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
