@@ -225,22 +225,35 @@ app.get('/api/stream/:slug/:ep', async (req, res) => {
   }
 });
 
-// ---------------- Proxy (mp4/m3u8) ----------------
+// ---------------- Proxy (mp4/m3u8 + Range) 🔧 ----------------
 app.get('/proxy', async (req, res) => {
   try {
     const target = req.query.url;
     const ref = req.query.ref || (BASE_URL + '/');
     if (!target) return res.status(400).send('missing url');
+
     const headers = {
-      'User-Agent': UA, 'Referer': ref, 'Origin': BASE_URL,
-      'Accept': '*/*', 'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
+      'User-Agent': UA,
+      'Referer': ref,
+      'Origin': BASE_URL,
+      'Accept': '*/*',
+      'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
       'Cookie': cookieJar
     };
+    // 🔧 ส่ง Range ต่อ (สำคัญสำหรับ Safari/iOS + seek + Android WebView)
+    if (req.headers.range) headers['Range'] = req.headers.range;
+
     const r = await axios.get(target, {
-      responseType: 'stream', headers, timeout: 30000, maxRedirects: 5, validateStatus: () => true
+      responseType: 'stream',
+      headers,
+      timeout: 30000,
+      maxRedirects: 5,
+      validateStatus: () => true
     });
-    const ct = r.headers['content-type'] || '';
+
+    const ct = (r.headers['content-type'] || '').toLowerCase();
     const isM3u8 = target.includes('.m3u8') || ct.includes('mpegurl') || ct.includes('m3u8');
+
     if (isM3u8) {
       const chunks = [];
       for await (const c of r.data) chunks.push(c);
@@ -265,9 +278,27 @@ app.get('/proxy', async (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       return res.send(rewritten);
     }
-    res.setHeader('Content-Type', ct || 'video/mp4');
+
+    // 🔧 บังคับ Content-Type (กัน octet-stream ทำให้ browser ไม่เล่น)
+    let outCt = ct;
+    if (!outCt || outCt.includes('octet-stream') || outCt.includes('binary')) {
+      if (target.includes('.mp4')) outCt = 'video/mp4';
+      else if (target.includes('.webm')) outCt = 'video/webm';
+      else if (target.includes('.mkv')) outCt = 'video/x-matroska';
+      else if (target.includes('.ts')) outCt = 'video/mp2t';
+      else outCt = 'video/mp4';
+    }
+
+    res.status(r.status === 206 ? 206 : 200);
+    res.setHeader('Content-Type', outCt);
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=3600');
+
+    if (r.headers['content-length']) res.setHeader('Content-Length', r.headers['content-length']);
+    if (r.headers['content-range']) res.setHeader('Content-Range', r.headers['content-range']);
+    if (r.headers['accept-ranges']) res.setHeader('Accept-Ranges', r.headers['accept-ranges']);
+
     r.data.pipe(res);
   } catch (e) {
     res.status(500).send('proxy error: ' + e.message);
@@ -378,7 +409,7 @@ app.get('/', (req, res) => {
   #tvControls button{background:#1e293b;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:15px;cursor:pointer;font-family:inherit}
   #tvControls button:focus{outline:none;border-color:#fff;background:#6c5ce7;transform:scale(1.1)}
 
-  /* ============ Auto Fullscreen (Portrait / แนวตั้ง) ============ */
+  /* Auto Fullscreen (Portrait / แนวตั้ง) */
   body.is-fullscreen #videoWrap{position:fixed;inset:0;z-index:9999}
   body.is-fullscreen #video{
     width:100vw;
@@ -422,7 +453,7 @@ app.get('/', (req, res) => {
       <div class="pTitle" id="pTitle">กำลังเล่น</div>
       <button id="btnHomePlay" tabindex="0">🏠 HOME</button>
     </div>
-    <video id="video" controls playsinline tabindex="0"
+    <video id="video" controls playsinline preload="metadata" crossorigin="anonymous" tabindex="0"
            controlsList="nodownload nofullscreen noremoteplayback"></video>
     <div id="status"></div>
     <div id="tvControls">
@@ -454,7 +485,12 @@ function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox
 function hideNativeControls(){ video.controls = false; }
 function showNativeControls(){ video.controls = true; }
 
-// 🔧 FIX: ล็อกหน้าจอแนวตั้ง (Portrait) สำหรับซีรี่ย์แนวตั้ง
+// 🔧 ตรวจ iOS/Safari + native HLS
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
+
+// 🔧 ล็อกหน้าจอแนวตั้ง (Portrait) สำหรับซีรี่ย์แนวตั้ง
 async function autoFullscreen(){
   try {
     if(document.fullscreenElement) return;
@@ -614,6 +650,7 @@ function backToEpisodes(){
   if (active) { active.focus(); active.scrollIntoView({behavior:'smooth', block:'center'}); }
 }
 
+// 🔧 playEp: รองรับ iOS native HLS + fallback + แสดง error code ชัดเจน
 async function playEp(slug, epNum, epTitle){
   currentEpNum = epNum;
   pTitle.textContent = epTitle || ('ตอนที่ ' + epNum);
@@ -622,30 +659,61 @@ async function playEp(slug, epNum, epTitle){
   showStatus('กำลังดึงลิงก์เล่น...');
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
+  video.removeAttribute('src');
+  try { video.load(); } catch(_) {}
+
   try {
     const res = await fetch('/api/stream/' + encodeURIComponent(slug) + '/' + encodeURIComponent(epNum)).then(r => r.json());
     if (!res.url) { showStatus('ดึงลิงก์ไม่ได้: ' + (res.error || 'ไม่พบวิดีโอ')); return; }
     const proxied = '/proxy?url=' + encodeURIComponent(res.url) + '&ref=' + encodeURIComponent(res.referer || currentRef);
+    const isM3u8 = /\.m3u8(\?|$)/i.test(res.url);
     showStatus('กำลังเล่น...');
-    const isM3u8 = res.url.includes('.m3u8');
-    if (Hls.isSupported() && isM3u8) {
-      hls = new Hls({ xhrSetup: (xhr) => { xhr.withCredentials = false; } });
-      hls.loadSource(proxied); hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, async () => {
-        showStatus('');
-        try { await video.play(); } catch(_) {}
-        await autoFullscreen();
-        setTimeout(()=>{ try{video.focus();}catch(_){} }, 300);
-      });
-      hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) showStatus('HLS Error: ' + data.type + ' / ' + data.details); });
+
+    const onReady = async () => {
+      showStatus('');
+      try { await video.play(); } catch(_) {}
+      await autoFullscreen();
+      setTimeout(()=>{ try{video.focus();}catch(_){} }, 300);
+    };
+
+    const showErr = () => {
+      const err = video.error;
+      let detail = 'MIME/format';
+      if (err) detail += ' (code=' + err.code + (err.message ? ', ' + err.message : '') + ')';
+      showStatus('เล่นวิดีโอไม่ได้: ' + detail + ' — url=' + res.url.slice(0, 80));
+    };
+
+    if (isM3u8) {
+      // 🔧 iOS/Safari ใช้ native HLS ก่อน
+      if (isIOS || (canNativeHls && !Hls.isSupported())) {
+        video.src = proxied;
+        video.onloadedmetadata = onReady;
+        video.onerror = showErr;
+      } else if (Hls.isSupported()) {
+        hls = new Hls({ xhrSetup: (xhr) => { xhr.withCredentials = false; } });
+        hls.loadSource(proxied); hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, onReady);
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) {
+            console.warn('HLS fatal:', data.type, data.details);
+            try { hls.destroy(); hls=null; } catch(_) {}
+            if (canNativeHls) {
+              video.src = proxied;
+              video.onloadedmetadata = onReady;
+              video.onerror = showErr;
+            } else {
+              showStatus('HLS Error: ' + data.type + ' / ' + data.details);
+            }
+          }
+        });
+      } else {
+        showStatus('Browser นี้ไม่รองรับ HLS');
+      }
     } else {
+      // MP4 / อื่นๆ
       video.src = proxied;
-      video.onloadedmetadata = async () => {
-        try { await video.play(); } catch(_) {}
-        await autoFullscreen();
-        showStatus('');
-      };
-      video.onerror = () => showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
+      video.onloadedmetadata = onReady;
+      video.onerror = showErr;
     }
   } catch(e) { showStatus('Error: ' + e.message); }
 }
