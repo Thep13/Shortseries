@@ -9,7 +9,6 @@ app.use(cors());
 const BASE_URL = 'https://rongyok.com';
 const UA = 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
-// ---------------- Cookie & HTTP ----------------
 let cookieJar = '';
 
 function saveCookies(setCookie) {
@@ -36,9 +35,7 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
     'Referer': referer,
     'Cookie': cookieJar
   };
-  const res = await axios.get(url, {
-    headers, timeout: 30000, maxRedirects: 5, validateStatus: () => true
-  });
+  const res = await axios.get(url, { headers, timeout: 30000, maxRedirects: 5, validateStatus: () => true });
   saveCookies(res.headers && res.headers['set-cookie']);
   return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
 }
@@ -52,9 +49,7 @@ async function fetchJson(url, referer = BASE_URL + '/') {
     'X-Requested-With': 'XMLHttpRequest',
     'Cookie': cookieJar
   };
-  const res = await axios.get(url, {
-    headers, timeout: 25000, maxRedirects: 5, validateStatus: () => true
-  });
+  const res = await axios.get(url, { headers, timeout: 25000, maxRedirects: 5, validateStatus: () => true });
   saveCookies(res.headers && res.headers['set-cookie']);
   return res.data;
 }
@@ -63,7 +58,6 @@ function cleanText(t) {
   return (t || '').replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
 }
 
-// ---------------- Web UI ----------------
 app.get('/', (req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="th">
@@ -85,12 +79,10 @@ app.get('/', (req, res) => {
   .search input:focus{outline:none;border-color:#6c5ce7}
   .search button{padding:10px 14px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-weight:600;cursor:pointer}
   .search button:focus{outline:none;border-color:#fff}
-
   #catTabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
   .cat-tab{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
   .cat-tab:focus{outline:none;border-color:#fff;background:#3b3b46;transform:scale(1.05)}
   .cat-tab.active{background:#6c5ce7;color:#fff}
-
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
   .card{background:#1b1b20;border-radius:10px;overflow:hidden;cursor:pointer;border:3px solid transparent;transition:transform .15s,border-color .15s}
   .card:focus{outline:none;border-color:#6c5ce7;transform:scale(1.05);box-shadow:0 0 0 4px rgba(108,92,231,.4);z-index:1}
@@ -100,11 +92,9 @@ app.get('/', (req, res) => {
   .card .lang-badge{position:absolute;top:6px;right:6px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;color:#fff;z-index:2;box-shadow:0 2px 6px rgba(0,0,0,.4)}
   .card .lang-badge.dub{background:#1e88e5}
   .card .lang-badge.sub{background:#10b981}
-
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
   #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center;min-height:0}
   #video{width:100%;height:100%;background:#000;outline:none;object-fit:contain}
-
   #floatingBar{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:30;pointer-events:none}
   body.is-fullscreen #floatingBar, body.is-fullscreen #tvControls, body.is-fullscreen #status { display:none !important; }
   #floatingBar button{pointer-events:auto;background:rgba(0,0,0,.75);color:#fff;border:2px solid transparent;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px)}
@@ -113,25 +103,19 @@ app.get('/', (req, res) => {
   #btnHomePlay{background:rgba(108,92,231,.9) !important}
   .pTitle{color:#fff;font-size:14px;font-weight:600;background:rgba(0,0,0,.65);padding:8px 14px;border-radius:10px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
   #status{position:absolute;top:70px;left:14px;background:rgba(0,0,0,.85);padding:10px 14px;border-radius:8px;font-size:13px;display:none;max-width:85%;z-index:20}
-
   #bottomPanel{background:#111;border-top:1px solid #222;max-height:34vh;overflow-y:auto;transition:max-height .3s}
   #eps{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
   #eps button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:10px 16px;border-radius:6px;font-size:13px;cursor:pointer;font-weight:500}
   #eps button:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.6);background:#3b3b46;transform:scale(1.05)}
   #eps button.active{background:#6c5ce7;color:#fff;font-weight:700}
-
   #tvControls{display:none;position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:8px 14px;border-radius:10px;gap:8px;z-index:25;align-items:center}
   #tvControls button{background:#2a2a33;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:15px;cursor:pointer}
   #tvControls button:focus{outline:none;border-color:#fff;background:#6c5ce7;transform:scale(1.1)}
-
   #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
-
-  /* ✅ โหมดกลับไปเลือกตอน — video ด้านบน eps ด้านล่าง */
   body.in-ep-select #videoWrap{flex:0 0 40%; height:40vh}
   body.in-ep-select #bottomPanel{max-height:60vh;flex:1}
   body.in-ep-select #floatingBar{top:8px}
-
   #historyModal{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
   .hist-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap}
   .hist-head h2{margin:0;font-size:20px}
@@ -222,7 +206,6 @@ const grid=document.getElementById('grid'), player=document.getElementById('play
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
 function isTV(){ return /TV|Android TV|SmartTV|BRAVIA|Web0S/i.test(navigator.userAgent) || window.innerWidth > 1200; }
 
-// ---------------- HISTORY ----------------
 const HIST_KEY = 'rongyok_history_v1';
 function getHistory(){ try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch(_) { return []; } }
 function saveHistory(list){ try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch(_) {} }
@@ -275,7 +258,6 @@ function openHistory(){
 function closeHistory(){ historyModal.style.display = 'none'; }
 function clearHistory(){ if (confirm('ล้างประวัติการดูทั้งหมด?')){ saveHistory([]); openHistory(); } }
 
-// ---------------- Catalog ----------------
 function loadCatalog(search, append=false){
   if(loading) return;
   loading=true;
@@ -340,7 +322,6 @@ function goHome(){
   }, 150);
 }
 
-// ✅ backToEpisodes: ไม่ pause/ไม่ destroy — แค่ย่อ video + โชว์ EP ด้านล่าง
 function backToEpisodes(){
   if(document.fullscreenElement){
     document.exitFullscreen().catch(()=>{});
@@ -403,7 +384,6 @@ function exitFullscreen(){
 }
 
 async function playEp(seriesId, epNum, epTitle){
-  // ✅ ถ้าเป็นตอนเดิมที่กำลังเล่น → แค่กลับไปเต็มจอ ไม่โหลดใหม่
   if (String(seriesId) === String(currentSeriesId) && String(epNum) === String(currentEpNum) && video.src) {
     document.body.classList.remove('in-ep-select');
     video.style.display = '';
@@ -422,7 +402,12 @@ async function playEp(seriesId, epNum, epTitle){
     if(!res.url){ showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบวิดีโอ')); return; }
     const proxied='/proxy?url='+encodeURIComponent(res.url)+'&ref='+encodeURIComponent(res.referer||currentRef);
     showStatus('กำลังเล่น...');
-    if(Hls.isSupported() && res.url.includes('.m3u8')){
+
+    // ✅ ตรวจ iOS/Safari: ใช้ native HLS
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
+
+    if(Hls.isSupported() && !isIOS && res.url.includes('.m3u8')){
       hls=new Hls({ xhrSetup:(xhr)=>{ xhr.withCredentials=false; } });
       hls.loadSource(proxied); hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, async ()=>{
@@ -430,8 +415,23 @@ async function playEp(seriesId, epNum, epTitle){
         if(isTV()){ await enterFullscreen(); setTimeout(()=>{ video.focus(); }, 300); }
       });
       hls.on(Hls.Events.ERROR,(_,data)=>{ if(data.fatal) showStatus('HLS Error: '+data.type+' / '+data.details); });
-    }else{
-      video.src=proxied;
+    } else if (canNativeHls && res.url.includes('.m3u8')) {
+      video.src = proxied;
+      video.onloadedmetadata = async ()=>{
+        try { await video.play(); } catch(_) {}
+        showStatus('');
+      };
+      video.onerror = ()=> {
+        if (Hls.isSupported()) {
+          hls = new Hls();
+          hls.loadSource(proxied); hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ video.play().catch(()=>{}); });
+        } else {
+          showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
+        }
+      };
+    } else {
+      video.src = proxied;
       video.onloadedmetadata = async ()=>{
         try { await video.play(); } catch(_) {}
         if(isTV()) await enterFullscreen();
@@ -482,7 +482,6 @@ document.addEventListener('keydown', (e)=>{
 </html>`);
 });
 
-// ---------------- Image Proxy ----------------
 app.get('/proxy-img', async (req, res) => {
   try {
     let target = req.query.url;
@@ -510,7 +509,6 @@ app.get('/proxy-img', async (req, res) => {
   }
 });
 
-// ---------------- Catalog ----------------
 app.get('/api/catalog', async (req, res) => {
   try {
     const search = req.query.search;
@@ -569,7 +567,6 @@ app.get('/api/catalog', async (req, res) => {
   }
 });
 
-// ---------------- Meta ----------------
 app.get('/api/meta/:seriesId', async (req, res) => {
   try {
     const seriesId = req.params.seriesId;
@@ -611,7 +608,6 @@ app.get('/api/meta/:seriesId', async (req, res) => {
   }
 });
 
-// ---------------- Stream ----------------
 app.get('/api/stream/:seriesId/:epNum', async (req, res) => {
   try {
     const { seriesId, epNum } = req.params;
@@ -651,7 +647,7 @@ app.get('/api/stream/:seriesId/:epNum', async (req, res) => {
   }
 });
 
-// ---------------- Proxy ----------------
+// ✅ Proxy: บังคับ Content-Type ที่ถูกต้อง
 app.get('/proxy', async (req, res) => {
   try {
     const target = req.query.url;
@@ -668,8 +664,10 @@ app.get('/proxy', async (req, res) => {
       responseType: 'stream', headers, timeout: 30000, maxRedirects: 5, validateStatus: () => true
     });
 
-    const ct = r.headers['content-type'] || '';
+    const ct = (r.headers['content-type'] || '').toLowerCase();
     const isM3u8 = target.includes('.m3u8') || ct.includes('mpegurl') || ct.includes('m3u8');
+    const isTs = target.includes('.ts') || ct.includes('mp2t') || ct.includes('video');
+    const isMp4 = target.includes('.mp4') || ct.includes('mp4');
 
     if (isM3u8) {
       const chunks = [];
@@ -696,7 +694,10 @@ app.get('/proxy', async (req, res) => {
       return res.send(rewritten);
     }
 
-    res.setHeader('Content-Type', ct || 'video/mp2t');
+    if (isTs) res.setHeader('Content-Type', 'video/mp2t');
+    else if (isMp4) res.setHeader('Content-Type', 'video/mp4');
+    else res.setHeader('Content-Type', ct || 'application/octet-stream');
+
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     r.data.pipe(res);
@@ -705,6 +706,5 @@ app.get('/proxy', async (req, res) => {
   }
 });
 
-// ---------------- Start ----------------
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, () => console.log(`RongYok Web TV running on http://localhost:${PORT}`));
