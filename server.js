@@ -65,8 +65,7 @@ app.get('/', (req, res) => {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>RongYok TV</title>
-<link href="https://vjs.zencdn.net/8.10.0/video-js.css" rel="stylesheet">
-<script src="https://vjs.zencdn.net/8.10.0/video.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17"></script>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
@@ -176,7 +175,7 @@ app.get('/', (req, res) => {
       <button id="btnCopyM3u8" tabindex="0">📋 Copy m3u8</button>
       <button id="btnHomePlay" tabindex="0">🏠 HOME</button>
     </div>
-    <video id="video" class="video-js vjs-default-skin" controls playsinline preload="auto" width="100%" height="100%"></video>
+    <video id="video" controls playsinline tabindex="0"></video>
     <div id="status"></div>
     <div id="tvControls">
       <button id="btnRew" tabindex="0">⏪ 10s</button>
