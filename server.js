@@ -65,6 +65,8 @@ app.get('/', (req, res) => {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>RongYok TV</title>
+<link href="https://vjs.zencdn.net/8.10.0/video-js.css" rel="stylesheet">
+<script src="https://vjs.zencdn.net/8.10.0/video.min.js"></script>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
@@ -79,10 +81,12 @@ app.get('/', (req, res) => {
   .search input:focus{outline:none;border-color:#6c5ce7}
   .search button{padding:10px 14px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-weight:600;cursor:pointer}
   .search button:focus{outline:none;border-color:#fff}
+
   #catTabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
   .cat-tab{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
   .cat-tab:focus{outline:none;border-color:#fff;background:#3b3b46;transform:scale(1.05)}
   .cat-tab.active{background:#6c5ce7;color:#fff}
+
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
   .card{background:#1b1b20;border-radius:10px;overflow:hidden;cursor:pointer;border:3px solid transparent;transition:transform .15s,border-color .15s}
   .card:focus{outline:none;border-color:#6c5ce7;transform:scale(1.05);box-shadow:0 0 0 4px rgba(108,92,231,.4);z-index:1}
@@ -92,30 +96,39 @@ app.get('/', (req, res) => {
   .card .lang-badge{position:absolute;top:6px;right:6px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;color:#fff;z-index:2;box-shadow:0 2px 6px rgba(0,0,0,.4)}
   .card .lang-badge.dub{background:#1e88e5}
   .card .lang-badge.sub{background:#10b981}
+
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
   #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center;min-height:0}
   #video{width:100%;height:100%;background:#000;outline:none;object-fit:contain}
-  #floatingBar{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:30;pointer-events:none}
+
+  #floatingBar{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:30;pointer-events:none;flex-wrap:wrap}
   body.is-fullscreen #floatingBar, body.is-fullscreen #tvControls, body.is-fullscreen #status { display:none !important; }
   #floatingBar button{pointer-events:auto;background:rgba(0,0,0,.75);color:#fff;border:2px solid transparent;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px)}
   #floatingBar button:focus{outline:none;border-color:#fff;background:#6c5ce7;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.08)}
   #btnBackEp{background:rgba(52,152,219,.85) !important}
   #btnHomePlay{background:rgba(108,92,231,.9) !important}
+  #btnWiseplay{background:rgba(16,185,129,.9) !important}
+  #btnCopyM3u8{background:rgba(139,92,246,.9) !important}
   .pTitle{color:#fff;font-size:14px;font-weight:600;background:rgba(0,0,0,.65);padding:8px 14px;border-radius:10px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
   #status{position:absolute;top:70px;left:14px;background:rgba(0,0,0,.85);padding:10px 14px;border-radius:8px;font-size:13px;display:none;max-width:85%;z-index:20}
+
   #bottomPanel{background:#111;border-top:1px solid #222;max-height:34vh;overflow-y:auto;transition:max-height .3s}
   #eps{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
   #eps button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:10px 16px;border-radius:6px;font-size:13px;cursor:pointer;font-weight:500}
   #eps button:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.6);background:#3b3b46;transform:scale(1.05)}
   #eps button.active{background:#6c5ce7;color:#fff;font-weight:700}
+
   #tvControls{display:none;position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:8px 14px;border-radius:10px;gap:8px;z-index:25;align-items:center}
   #tvControls button{background:#2a2a33;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:15px;cursor:pointer}
   #tvControls button:focus{outline:none;border-color:#fff;background:#6c5ce7;transform:scale(1.1)}
+
   #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
+
   body.in-ep-select #videoWrap{flex:0 0 40%; height:40vh}
   body.in-ep-select #bottomPanel{max-height:60vh;flex:1}
   body.in-ep-select #floatingBar{top:8px}
+
   #historyModal{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
   .hist-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap}
   .hist-head h2{margin:0;font-size:20px}
@@ -134,7 +147,6 @@ app.get('/', (req, res) => {
   .hist-prog > div{height:100%;background:linear-gradient(90deg,#e84393,#ff6b9d)}
   .hist-empty{text-align:center;color:#777;padding:40px 20px;font-size:14px}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17"></script>
 </head>
 <body>
 <h1>
@@ -160,9 +172,11 @@ app.get('/', (req, res) => {
     <div id="floatingBar">
       <button id="btnBackEp" tabindex="0">⬅ กลับไปเลือกตอน</button>
       <div class="pTitle" id="pTitle">กำลังเล่น</div>
+      <button id="btnWiseplay" tabindex="0">📺 เปิด Wiseplay</button>
+      <button id="btnCopyM3u8" tabindex="0">📋 Copy m3u8</button>
       <button id="btnHomePlay" tabindex="0">🏠 HOME</button>
     </div>
-    <video id="video" controls playsinline tabindex="0"></video>
+    <video id="video" class="video-js vjs-default-skin" controls playsinline preload="auto" width="100%" height="100%"></video>
     <div id="status"></div>
     <div id="tvControls">
       <button id="btnRew" tabindex="0">⏪ 10s</button>
@@ -189,7 +203,7 @@ app.get('/', (req, res) => {
 
 <script>
 let currentSeriesId='', currentEpNum=1, currentSeriesName='', currentSeriesPoster='', currentTotalEps=0;
-let currentRef='', hls=null;
+let currentRef='', hls=null, currentM3u8='';
 let currentSearch='', currentPage=1, currentCat='all', loading=false;
 let lastFocusedCard = null;
 
@@ -201,6 +215,7 @@ const grid=document.getElementById('grid'), player=document.getElementById('play
       btnPlay=document.getElementById('btnPlay'), btnRew=document.getElementById('btnRew'),
       btnFwd=document.getElementById('btnFwd'), btnFS=document.getElementById('btnFS'),
       btnBackEp=document.getElementById('btnBackEp'), btnHomePlay=document.getElementById('btnHomePlay'),
+      btnWiseplay=document.getElementById('btnWiseplay'), btnCopyM3u8=document.getElementById('btnCopyM3u8'),
       historyModal=document.getElementById('historyModal'), historyList=document.getElementById('historyList');
 
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
@@ -312,6 +327,7 @@ function goHome(){
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
   video.removeAttribute('src');
+  currentM3u8 = '';
   player.style.display='none'; tvControls.style.display='none';
   closeHistory();
   if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
@@ -383,6 +399,31 @@ function exitFullscreen(){
   document.body.classList.remove('is-fullscreen');
 }
 
+function playInBrowser(proxied){
+  showStatus('กำลังเล่นในเบราว์เซอร์...');
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
+  if (isIOS || canNativeHls) {
+    video.src = proxied;
+    video.onloadedmetadata = async ()=>{ showStatus(''); try { await video.play(); } catch(_) {} };
+    video.onerror = ()=> {
+      if (window.Hls && Hls.isSupported()) {
+        hls = new Hls(); hls.loadSource(proxied); hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ video.play().catch(()=>{}); });
+      } else showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
+    };
+  } else if (window.Hls && Hls.isSupported()) {
+    hls = new Hls({ xhrSetup:(xhr)=>{ xhr.withCredentials=false; } });
+    hls.loadSource(proxied); hls.attachMedia(video);
+    hls.on(Hls.Events.MANIFEST_PARSED, async ()=>{ showStatus(''); try { await video.play(); } catch(_) {} if(isTV()){ await enterFullscreen(); } });
+    hls.on(Hls.Events.ERROR,(_,data)=>{ if(data.fatal) showStatus('HLS Error: '+data.type+' / '+data.details); });
+  } else {
+    video.src = proxied;
+    video.onloadedmetadata = async ()=>{ showStatus(''); try { await video.play(); } catch(_) {} };
+    video.onerror = ()=> showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
+  }
+}
+
 async function playEp(seriesId, epNum, epTitle){
   if (String(seriesId) === String(currentSeriesId) && String(epNum) === String(currentEpNum) && video.src) {
     document.body.classList.remove('in-ep-select');
@@ -400,45 +441,9 @@ async function playEp(seriesId, epNum, epTitle){
   try{
     const res=await fetch('/api/stream/'+encodeURIComponent(seriesId)+'/'+encodeURIComponent(epNum)).then(r=>r.json());
     if(!res.url){ showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบวิดีโอ')); return; }
-    const proxied='/proxy?url='+encodeURIComponent(res.url)+'&ref='+encodeURIComponent(res.referer||currentRef);
-    showStatus('กำลังเล่น...');
-
-    // ✅ ตรวจ iOS/Safari: ใช้ native HLS
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
-
-    if(Hls.isSupported() && !isIOS && res.url.includes('.m3u8')){
-      hls=new Hls({ xhrSetup:(xhr)=>{ xhr.withCredentials=false; } });
-      hls.loadSource(proxied); hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, async ()=>{
-        showStatus(''); try { await video.play(); } catch(_) {}
-        if(isTV()){ await enterFullscreen(); setTimeout(()=>{ video.focus(); }, 300); }
-      });
-      hls.on(Hls.Events.ERROR,(_,data)=>{ if(data.fatal) showStatus('HLS Error: '+data.type+' / '+data.details); });
-    } else if (canNativeHls && res.url.includes('.m3u8')) {
-      video.src = proxied;
-      video.onloadedmetadata = async ()=>{
-        try { await video.play(); } catch(_) {}
-        showStatus('');
-      };
-      video.onerror = ()=> {
-        if (Hls.isSupported()) {
-          hls = new Hls();
-          hls.loadSource(proxied); hls.attachMedia(video);
-          hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ video.play().catch(()=>{}); });
-        } else {
-          showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
-        }
-      };
-    } else {
-      video.src = proxied;
-      video.onloadedmetadata = async ()=>{
-        try { await video.play(); } catch(_) {}
-        if(isTV()) await enterFullscreen();
-        showStatus('');
-      };
-      video.onerror = ()=> showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
-    }
+    currentM3u8 = res.url;
+    const proxied = '/proxy?url=' + encodeURIComponent(res.url) + '&ref=' + encodeURIComponent(res.referer || currentRef);
+    playInBrowser(proxied);
   }catch(e){ showStatus('Error: '+e.message); }
 }
 
@@ -450,6 +455,21 @@ btnFwd.onclick = ()=>{ video.currentTime = Math.min(video.duration || 1e9, video
 btnFS.onclick = ()=>{ if(document.fullscreenElement) exitFullscreen(); else enterFullscreen(); };
 video.addEventListener('play', ()=>{ btnPlay.textContent='⏸'; });
 video.addEventListener('pause', ()=>{ btnPlay.textContent='▶'; });
+
+btnWiseplay.onclick = ()=>{
+  if(!currentM3u8){ alert('ยังไม่มีลิงก์'); return; }
+  const proxied = window.location.origin + '/proxy?url=' + encodeURIComponent(currentM3u8) + '&ref=' + encodeURIComponent(currentRef);
+  const isHttps = proxied.startsWith('https');
+  const hostPath = proxied.replace(/^https?:\/\//, '');
+  const intentUrl = 'intent://' + hostPath + '#Intent;scheme=' + (isHttps ? 'https' : 'http') + ';package=com.wiseplay.tv;end';
+  navigator.clipboard.writeText(proxied).catch(()=>{});
+  window.location.href = intentUrl;
+};
+btnCopyM3u8.onclick = ()=>{
+  if(!currentM3u8){ alert('ยังไม่มีลิงก์'); return; }
+  const proxied = window.location.origin + '/proxy?url=' + encodeURIComponent(currentM3u8) + '&ref=' + encodeURIComponent(currentRef);
+  navigator.clipboard.writeText(proxied).then(()=>alert('📋 คัดลอกแล้ว! เปิด Wiseplay → เพิ่ม URL')).catch(()=>prompt('Copy URL:', proxied));
+};
 
 document.addEventListener('fullscreenchange', ()=>{
   if(document.fullscreenElement) document.body.classList.add('is-fullscreen');
@@ -647,7 +667,6 @@ app.get('/api/stream/:seriesId/:epNum', async (req, res) => {
   }
 });
 
-// ✅ Proxy: บังคับ Content-Type ที่ถูกต้อง
 app.get('/proxy', async (req, res) => {
   try {
     const target = req.query.url;
