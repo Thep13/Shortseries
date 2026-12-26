@@ -44,7 +44,6 @@ async function fetchHtml(url){
     const res = await axios.get(url, { headers, timeout: 20000, maxRedirects: 5, validateStatus: () => true });
     saveCookies(res.headers && res.headers['set-cookie']);
     const html = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
-    console.log('[fetch]', url, 'status=', res.status, 'len=', html.length);
     return html;
   } catch (e) {
     console.log('[fetch err]', url, e.message);
@@ -64,7 +63,6 @@ async function fetchJson(url, referer){
   try {
     const res = await axios.get(url, { headers, timeout: 20000, maxRedirects: 5, validateStatus: () => true });
     saveCookies(res.headers && res.headers['set-cookie']);
-    console.log('[fetchJson]', url, 'status=', res.status);
     return res.data;
   } catch (e) {
     console.log('[fetchJson err]', url, e.message);
@@ -110,29 +108,6 @@ app.get('/proxy-img', async (req, res) => {
   } catch (e) {
     res.status(500).send('img proxy error: ' + e.message);
   }
-});
-
-// ---------------- Diag ----------------
-app.get('/api/diag', async (req, res) => {
-  const results = [];
-  for (const path of ['/category/all/', '/category/thai/', '/category/new/', '/category/popular/', '/category/sub/']) {
-    try {
-      const start = Date.now();
-      const html = await fetchHtml(BASE_URL + path);
-      const $ = cheerio.load(html);
-      results.push({
-        path,
-        ms: Date.now() - start,
-        length: html.length,
-        title: $('title').text().slice(0, 80),
-        cards: $('.movie-card').length,
-        isCloudflare: html.includes('Just a moment') || html.includes('cf-browser-verification')
-      });
-    } catch (e) {
-      results.push({ path, error: e.message });
-    }
-  }
-  res.json(results);
 });
 
 // ---------------- Catalog API ----------------
@@ -219,13 +194,7 @@ app.get('/api/meta/:slug', async (req, res) => {
     let poster = seriesData.poster_url || seriesData.jpg_url || '';
     if (poster && !poster.startsWith('http')) poster = BASE_URL + '/' + poster.replace(/^\/+/, '');
 
-    const result = {
-      slug,
-      name: displayTitle,
-      poster,
-      total: episodes.length,
-      episodes
-    };
+    const result = { slug, name: displayTitle, poster, total: episodes.length, episodes };
     setCache(cacheKey, result);
     res.json(result);
   } catch (e) {
@@ -386,6 +355,8 @@ app.get('/', (req, res) => {
   #loadMore{grid-column:1/-1;padding:12px;border-radius:10px;border:2px solid transparent;background:linear-gradient(135deg,#ff8fb1,#a78bfa);color:#1a1625;font-size:14px;font-weight:700;cursor:pointer;margin-top:10px;font-family:inherit}
   #loadMore:focus{outline:none;border-color:#fff}
   .loading{text-align:center;padding:40px;color:#8b7fa3}
+
+  /* Player */
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
   #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center}
   #video{width:100%;height:100%;background:#000;outline:none;object-fit:contain}
@@ -407,12 +378,22 @@ app.get('/', (req, res) => {
   #tvControls{display:none;position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:8px 14px;border-radius:10px;gap:8px;z-index:25;align-items:center}
   #tvControls button{background:#1e293b;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:15px;cursor:pointer;font-family:inherit}
   #tvControls button:focus{outline:none;border-color:#fff;background:#6c5ce7;transform:scale(1.1)}
+
+  /* ============ Auto Fullscreen (Portrait / แนวตั้ง) ============ */
   body.is-fullscreen #videoWrap{position:fixed;inset:0;z-index:9999}
-  body.is-fullscreen #video{width:100vw;height:100vh;object-fit:contain}
+  body.is-fullscreen #video{
+    width:100vw;
+    height:100vh;
+    object-fit:contain;
+    max-width:100vw;
+    max-height:100vh;
+  }
   body.is-fullscreen #bottomPanel{display:none !important}
   body.is-fullscreen{padding:0;overflow:hidden}
+
+  /* EP Select Mode */
   body.in-ep-select #videoWrap{ flex: 0 0 40%; height: 40vh; position: static; }
-  body.in-ep-select #video{ width:100%; height:100%; }
+  body.in-ep-select #video{ width:100%; height:100%; object-fit:contain; }
   body.in-ep-select #bottomPanel{ max-height: 60vh; flex: 1; display:block !important; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17"></script>
@@ -474,13 +455,16 @@ function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox
 function hideNativeControls(){ video.controls = false; }
 function showNativeControls(){ video.controls = true; }
 
+// 🔧 FIX: ล็อกหน้าจอแนวตั้ง (Portrait) สำหรับซีรี่ย์แนวตั้ง
 async function autoFullscreen(){
   try {
     if(document.fullscreenElement) return;
     const el = document.documentElement;
     if(el.requestFullscreen){ await el.requestFullscreen({ navigationUI: 'hide' }).catch(()=>{}); }
     if(!document.fullscreenElement && video.webkitEnterFullscreen){ video.webkitEnterFullscreen(); }
-    if(screen.orientation && screen.orientation.lock){ screen.orientation.lock('landscape').catch(()=>{}); }
+    if(screen.orientation && screen.orientation.lock){
+      screen.orientation.lock('portrait').catch(()=>{});
+    }
     document.body.classList.add('is-fullscreen');
   } catch(_) {}
 }
@@ -609,110 +593,4 @@ async function openMeta(slug, startEp=1, seriesName='', poster=''){
         document.querySelectorAll('#eps button').forEach(x => x.classList.remove('active'));
         b.classList.add('active');
         document.body.classList.remove('in-ep-select');
-        playEp(slug, ep.ep, ep.title);
-      };
-      epsBox.appendChild(b);
-      if (String(ep.ep) === String(startEp)) targetBtn = b;
-    });
-    if (targetBtn) { targetBtn.classList.add('active'); targetBtn.focus(); playEp(slug, targetBtn.dataset.epNum, targetBtn.textContent); }
-    else if (epsBox.querySelector('button')) { const first = epsBox.querySelector('button'); first.focus(); playEp(slug, first.dataset.epNum, first.textContent); }
-  } catch(e) {
-    epsBox.innerHTML = '<span style="color:#e74c3c">Error: '+e.message+'</span>';
-  }
-}
-
-function backToEpisodes(){
-  if (document.fullscreenElement) document.exitFullscreen();
-  document.body.classList.add('in-ep-select');
-  video.style.display = '';
-  showNativeControls();
-  showStatus('เลือกตอนที่ต้องการเล่นด้านล่าง');
-  const active = epsBox.querySelector('button.active') || epsBox.querySelector('button');
-  if (active) { active.focus(); active.scrollIntoView({behavior:'smooth', block:'center'}); }
-}
-
-async function playEp(slug, epNum, epTitle){
-  currentEpNum = epNum;
-  pTitle.textContent = epTitle || ('ตอนที่ ' + epNum);
-  video.style.display = '';
-  document.body.classList.remove('in-ep-select');
-  showStatus('กำลังดึงลิงก์เล่น...');
-  try { video.pause(); } catch(_) {}
-  if(hls){ hls.destroy(); hls=null; }
-  try {
-    const res = await fetch('/api/stream/' + encodeURIComponent(slug) + '/' + encodeURIComponent(epNum)).then(r => r.json());
-    if (!res.url) { showStatus('ดึงลิงก์ไม่ได้: ' + (res.error || 'ไม่พบวิดีโอ')); return; }
-    const proxied = '/proxy?url=' + encodeURIComponent(res.url) + '&ref=' + encodeURIComponent(res.referer || currentRef);
-    showStatus('กำลังเล่น...');
-    const isM3u8 = res.url.includes('.m3u8');
-    if (Hls.isSupported() && isM3u8) {
-      hls = new Hls({ xhrSetup: (xhr) => { xhr.withCredentials = false; } });
-      hls.loadSource(proxied); hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, async () => {
-        showStatus('');
-        try { await video.play(); } catch(_) {}
-        await autoFullscreen();
-        setTimeout(()=>{ try{video.focus();}catch(_){} }, 300);
-      });
-      hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) showStatus('HLS Error: ' + data.type + ' / ' + data.details); });
-    } else {
-      video.src = proxied;
-      video.onloadedmetadata = async () => {
-        try { await video.play(); } catch(_) {}
-        await autoFullscreen();
-        showStatus('');
-      };
-      video.onerror = () => showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
-    }
-  } catch(e) { showStatus('Error: ' + e.message); }
-}
-
-btnBackEp.onclick = ()=> backToEpisodes();
-btnHomePlay.onclick = ()=> goHome();
-btnPlay.onclick = ()=>{ if(video.paused) video.play(); else video.pause(); };
-btnRew.onclick = ()=>{ video.currentTime = Math.max(0, video.currentTime - 10); };
-btnFwd.onclick = ()=>{ video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); };
-btnFS.onclick = ()=>{ if(document.fullscreenElement) exitFullscreen(); else enterFullscreen(); };
-
-video.addEventListener('play', async ()=>{
-  btnPlay.textContent = '⏸';
-  if(document.fullscreenElement || document.body.classList.contains('is-fullscreen')) video.controls = false;
-  if(!document.fullscreenElement) await autoFullscreen();
-});
-video.addEventListener('pause', ()=>{ btnPlay.textContent = '▶'; });
-
-document.addEventListener('fullscreenchange', ()=>{
-  if(document.fullscreenElement){ document.body.classList.add('is-fullscreen'); hideNativeControls(); }
-  else { document.body.classList.remove('is-fullscreen'); showNativeControls(); }
-});
-
-document.addEventListener('keydown', (e)=>{
-  if(e.key==='Home' || e.keyCode===3){ e.preventDefault(); goHome(); return; }
-  if(e.key==='Escape' || e.key==='GoBack' || e.key==='Backspace' || e.keyCode===4){
-    if(document.fullscreenElement){ e.preventDefault(); exitFullscreen(); return; }
-    if(player.style.display==='flex'){
-      if(document.body.classList.contains('in-ep-select')){ document.body.classList.remove('in-ep-select'); return; }
-      e.preventDefault(); backToEpisodes(); return;
-    }
-  }
-  if(e.key==='MediaPlayPause'){ e.preventDefault(); if(video.paused) video.play(); else video.pause(); return; }
-  if(e.key==='MediaRewind'){ e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 10); return; }
-  if(e.key==='MediaFastForward'){ e.preventDefault(); video.currentTime = Math.min(video.duration||1e9, video.currentTime + 10); return; }
-  if(document.activeElement===qInput && e.key==='Enter'){ e.preventDefault(); doSearch(); return; }
-  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){
-    const el = document.activeElement;
-    if(el && el.classList && el.classList.contains('card')) lastFocusedCard = el;
-  }
-});
-
-loadCatalog(false);
-</script>
-</body>
-</html>`);
-});
-
-// ---------------- Start ----------------
-const PORT = process.env.PORT || 8080;
-app.listen(PORT, () => {
-  console.log(`Shortseries Web TV running on http://localhost:${PORT}`);
-});
+        playEp(slug, ep.
