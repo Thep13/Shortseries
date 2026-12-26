@@ -36,8 +36,7 @@
   #loadMore:focus{outline:none;border-color:#fff}
   .loading{text-align:center;padding:40px;color:#8b7fa3}
 
-  /* History modal */
-  #historyModal{position:fixed;inset:0;background:rgba(10,5,20,.95);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
+  #historyModal{position:fixed;inset:0;background:rgba(10,5,20,.96);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
   .hist-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap}
   .hist-head h2{margin:0;font-size:20px;color:#fff}
   .hist-head button{background:#1e293b;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600;font-family:inherit}
@@ -57,7 +56,6 @@
   .hist-prog > div{height:100%;background:linear-gradient(90deg,#ff8fb1,#a78bfa)}
   .hist-empty{text-align:center;color:#8b7fa3;padding:60px 20px;font-size:15px;line-height:1.7}
 
-  /* Player */
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
   #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center}
   #video{width:100%;height:100%;background:#000;outline:none;object-fit:contain}
@@ -128,7 +126,6 @@
   <div id="bottomPanel"><div id="eps"></div></div>
 </div>
 
-<!-- History Modal -->
 <div id="historyModal">
   <div class="hist-head">
     <h2>📜 ประวัติการดู</h2>
@@ -187,7 +184,6 @@ function recordHistory(slug, name, poster, epNum, totalEps, time){
   if (list.length > 20) list.length = 20;
   saveHistory(list);
 }
-// บันทึกเวลาที่ค้างไว้เป็นระยะ (ทุก 5 วิ)
 function updateHistoryTime(){
   if (!currentSeriesSlug || !video || !video.currentTime || isNaN(video.currentTime)) return;
   const list = getHistory();
@@ -238,7 +234,7 @@ function openHistory(){
             '<span class="hist-badge">ตอนที่ '+h.ep+'</span>' +
             (h.total ? '<span>ทั้งหมด '+h.total+' ตอน</span>' : '') +
             resumeHtml +
-            '<span>'+formatTimeAgo(h.updated || h.time || Date.now())+'</span>' +
+            '<span>'+formatTimeAgo(h.updated || Date.now())+'</span>' +
           '</div>' +
           '<div class="hist-prog"><div style="width:'+pct+'%"></div></div>' +
         '</div>';
@@ -441,16 +437,11 @@ async function playEp(slug, epNum, epTitle, startTime){
     const isM3u8 = /\.m3u8(\?|$)/i.test(res.url);
     showStatus('กำลังเล่น...');
 
-    // บันทึกประวัติ (time = 0 ก่อน แล้วอัปเดตระหว่างเล่น)
     recordHistory(slug, currentSeriesName, currentSeriesPoster, epNum, currentTotalEps, 0);
 
     const onReady = async () => {
-      // 🔧 resume จากจุดที่ค้างไว้
       if (startTime && startTime > 3 && !resumeApplied){
-        try {
-          video.currentTime = startTime;
-          resumeApplied = true;
-        } catch(_) {}
+        try { video.currentTime = startTime; resumeApplied = true; } catch(_) {}
       }
       showStatus('');
       try { await video.play(); } catch(_) {}
@@ -518,4 +509,26 @@ document.addEventListener('fullscreenchange', ()=>{
 });
 
 document.addEventListener('keydown', (e)=>{
-  if(e.key==='Home' || e
+  if(e.key==='Home' || e.keyCode===3){ e.preventDefault(); goHome(); return; }
+  if(e.key==='Escape' || e.key==='GoBack' || e.key==='Backspace' || e.keyCode===4){
+    if(historyModal.style.display==='flex'){ e.preventDefault(); closeHistory(); return; }
+    if(document.fullscreenElement){ e.preventDefault(); exitFullscreen(); return; }
+    if(player.style.display==='flex'){
+      if(document.body.classList.contains('in-ep-select')){ document.body.classList.remove('in-ep-select'); return; }
+      e.preventDefault(); backToEpisodes(); return;
+    }
+  }
+  if(e.key==='MediaPlayPause'){ e.preventDefault(); if(video.paused) video.play(); else video.pause(); return; }
+  if(e.key==='MediaRewind'){ e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 10); return; }
+  if(e.key==='MediaFastForward'){ e.preventDefault(); video.currentTime = Math.min(video.duration||1e9, video.currentTime + 10); return; }
+  if(document.activeElement===qInput && e.key==='Enter'){ e.preventDefault(); doSearch(); return; }
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){
+    const el = document.activeElement;
+    if(el && el.classList && el.classList.contains('card')) lastFocusedCard = el;
+  }
+});
+
+loadCatalog(false);
+</script>
+</body>
+</html>
